@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -28,6 +28,7 @@ try {
   }, exportFile);
   await exercise(page, exportFile);
   await recoveryChecks(desktop, page);
+  await cancellationChecks(desktop, page, profile);
   console.log(
     "PASS · Electron renderer isolation, SQLite/FTS library, Python subprocess BPM/key results",
   );
@@ -42,33 +43,25 @@ async function recoveryChecks(desktop, page) {
   await row.getByTitle("Edit 0 metadata").click();
   await page.getByLabel("First downbeat in seconds").fill("0.125");
   await page.getByRole("button", { name: "Save correction" }).click();
-  const id = await page.evaluate(
-    async () => (await window.localMusic.list("0"))[0].id,
-  );
+
   const python = await desktop.evaluate(() => process.env.SMALLKAN_PYTHON);
   await desktop.evaluate(() => {
     process.env.SMALLKAN_PYTHON = "/missing-smallkan-python";
   });
   await row.getByTitle("Edit 0 metadata").click();
   await page.getByRole("button", { name: "Retry analysis" }).click();
-  await page.waitForFunction(
-    async (id) =>
-      (await window.localMusic.list("0")).find((t) => t.id === id)?.job
-        ?.state === "FAILED",
-    id,
+  await waitForJob(page, "FAILED", 4);
+  const failed = await page.evaluate(
+    async () => (await window.localMusic.list("0"))[0],
   );
+  assert.equal(failed.job.attempts, 4, JSON.stringify(failed.job));
+  await page.getByRole("button", { name: "Retry analysis" }).click();
+  await waitForJob(page, "RETRY_WAIT");
   await desktop.evaluate((_electron, python) => {
     if (python) process.env.SMALLKAN_PYTHON = python;
     else delete process.env.SMALLKAN_PYTHON;
   }, python);
-  await page.getByRole("button", { name: "Retry analysis" }).click();
-  await page.waitForFunction(
-    async (id) =>
-      (await window.localMusic.list("0")).find((t) => t.id === id)?.job
-        ?.state === "COMPLETED",
-    id,
-    { timeout: 60000 },
-  );
+  await waitForJob(page, "COMPLETED");
   const corrected = await page.evaluate(
     async () => (await window.localMusic.list("0"))[0],
   );
@@ -94,5 +87,98 @@ async function recoveryChecks(desktop, page) {
   await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
   console.log(
     "PASS · saved beatgrid, failed analysis retry, preserved manual correction, interrupted job recovery and playback after recovery",
+  );
+}
+
+async function cancellationChecks(desktop, page, profile) {
+  const python = await desktop.evaluate(() => process.env.SMALLKAN_PYTHON);
+  // A process that reads the PCM and then waits makes cancellation observable.
+  const slow = join(profile, "slow-analysis");
+  await writeFile(
+    slow,
+    "#!/usr/bin/env python3\nimport sys,time\nsys.stdin.buffer.read()\ntime.sleep(30)\n",
+  );
+  await chmod(slow, 0o755);
+  try {
+    await desktop.evaluate((_electron, slow) => {
+      process.env.SMALLKAN_PYTHON = slow;
+    }, slow);
+    await page.getByTitle("Music Library", { exact: true }).click();
+    await page
+      .locator("tbody tr")
+      .filter({ hasText: "Local artist" })
+      .getByTitle("Edit 0 metadata")
+      .click();
+    await page.getByRole("button", { name: "Retry analysis" }).click();
+    await page.getByRole("button", { name: "Cancel analysis" }).waitFor();
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Cancel analysis" }).click();
+    await waitForJob(page, "CANCELLED");
+    await page.getByTitle("Close dialog").click();
+    await page.getByTitle("Mix Studio", { exact: true }).click();
+    await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
+    await page.getByTitle("Music Library", { exact: true }).click();
+    await page
+      .locator("tbody tr")
+      .filter({ hasText: "Local artist" })
+      .getByTitle("Edit 0 metadata")
+      .click();
+    // Exercise the guarded native IPC directly while its worker is active.
+    await page.evaluate(() => {
+      window.cancelTestSettled = false;
+      window.cancelTestResult = window.localMusic
+        .analyze(new Uint8Array(4400), "11111111-1111-1111-1111-111111111111")
+        .then(
+          () => {
+            window.cancelTestSettled = true;
+            return "completed";
+          },
+          () => {
+            window.cancelTestSettled = true;
+            return "cancelled";
+          },
+        );
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.cancelTestSettled), false);
+    await page.evaluate(() =>
+      window.localMusic.cancelAnalysis("11111111-1111-1111-1111-111111111111"),
+    );
+    assert.equal(
+      await page.evaluate(() => window.cancelTestResult),
+      "cancelled",
+    );
+  } finally {
+    await desktop.evaluate((_electron, python) => {
+      if (python) process.env.SMALLKAN_PYTHON = python;
+      else delete process.env.SMALLKAN_PYTHON;
+    }, python);
+  }
+  await page.getByRole("button", { name: "Retry analysis" }).click();
+  await waitForJob(page, "COMPLETED");
+  assert.equal(
+    await page.evaluate(
+      async () => (await window.localMusic.list("0"))[0].firstBeat,
+    ),
+    0.125,
+  );
+  console.log(
+    "PASS · three-attempt failure cap, automatic retry recovery, active process cancellation, cancelled job restart and uninterrupted deck playback",
+  );
+}
+
+async function waitForJob(page, state, minimumAttempts = 0) {
+  const deadline = Date.now() + 60000;
+  let track;
+  while (Date.now() < deadline) {
+    track = await page.evaluate(
+      async () => (await window.localMusic.list("0"))[0],
+    );
+    if (track?.job?.state === state && track.job.attempts >= minimumAttempts)
+      return track;
+    await page.waitForTimeout(100);
+  }
+  throw Error(
+    "Analysis did not reach " + state + ": " + JSON.stringify(track?.job),
   );
 }

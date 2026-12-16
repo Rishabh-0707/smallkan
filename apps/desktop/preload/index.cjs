@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld("localMusic", {
   put: call("put"),
   update: call("update"),
   analyze: call("analyze"),
+  cancelAnalysis: call("cancelAnalysis"),
   exportRecording: call("exportRecording"),
 });

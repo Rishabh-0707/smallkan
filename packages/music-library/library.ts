@@ -9,7 +9,8 @@ interface LibraryIPC {
   read(id: string): Promise<Uint8Array>;
   put(t: Track, bytes: Uint8Array): Promise<void>;
   update(t: Track): Promise<void>;
-  analyze(pcm: Uint8Array): Promise<Analysis>;
+  analyze(pcm: Uint8Array, requestId: string): Promise<Analysis>;
+  cancelAnalysis(requestId: string): Promise<void>;
 }
 declare global {
   interface Window {
@@ -135,75 +136,150 @@ export async function importFile(
   return "Added " + t.title;
 }
 let analysisQueue: Promise<void> = Promise.resolve();
-const queued = new Set<string>();
+const jobs = new Map<
+  string,
+  { controller: AbortController; requestId: string }
+>();
+const cancelled = () => new DOMException("Analysis cancelled", "AbortError");
+export async function cancelAnalysis(
+  trackId: string,
+  publish: (track: Track) => void,
+) {
+  const job = jobs.get(trackId);
+  if (!job) return;
+  job.controller.abort();
+  await window.localMusic?.cancelAnalysis(job.requestId);
+  const track = await mutateTrack(trackId, (current) => ({
+    ...current,
+    status: current.status === "Running" ? "Unavailable" : current.status,
+    job: { state: "CANCELLED", attempts: current.job?.attempts ?? 0 },
+  }));
+  publish(track);
+  if (jobs.get(trackId) === job) jobs.delete(trackId);
+}
+function waitForRetry(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(cancelled());
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
 export function retryAnalysis(
   track: Track,
   ctx: AudioContext,
   publish: (t: Track) => void,
   decoded?: AudioBuffer,
 ): Promise<void> {
-  if (queued.has(track.id)) return Promise.resolve();
-  queued.add(track.id);
+  if (jobs.has(track.id)) return Promise.resolve();
+  const job = {
+    controller: new AbortController(),
+    requestId: crypto.randomUUID(),
+  };
+  jobs.set(track.id, job);
+  const signal = job.controller.signal;
   const pending = mutateTrack(track.id, (current) => ({
     ...current,
     job: { state: "PENDING", attempts: current.job?.attempts ?? 0 },
   })).then(publish);
+  // Observe a failed pending write while a preceding queued job is still running.
+  void pending.catch(() => {});
   const execute = async () => {
     await pending;
-    let current = (await localTracks()).find((t) => t.id === track.id);
-    if (!current) throw Error("Track is missing");
-    current = await mutateTrack(track.id, (latest) => ({
-      ...latest,
-      job: { state: "RUNNING", attempts: (latest.job?.attempts ?? 0) + 1 },
-    }));
-    publish(current);
-    try {
-      const buffer =
-        decoded ?? (await ctx.decodeAudioData(await bytesFor(current)));
-      const offline = new OfflineAudioContext(
-        1,
-        Math.max(1, Math.floor(Math.min(90, buffer.duration) * 11025)),
-        11025,
-      );
-      const source = offline.createBufferSource();
-      source.buffer = buffer;
-      source.connect(offline.destination);
-      source.start();
-      const pcm = (await offline.startRendering()).getChannelData(0).slice();
-      const analysis = window.localMusic
-        ? await window.localMusic.analyze(new Uint8Array(pcm.buffer))
-        : await estimateInWorker(pcm);
-      const done = await mutateTrack(track.id, (latest) => ({
-        ...latest,
-        ...(latest.status === "Manual" ? {} : analysis),
-        status:
-          latest.status === "Manual"
-            ? "Manual"
-            : analysis.bpm || analysis.key
-              ? "Estimated"
-              : "Unavailable",
-        job: { state: "COMPLETED", attempts: current!.job!.attempts },
-      }));
-      publish(done);
-    } catch (error) {
-      const failed = await mutateTrack(track.id, (latest) => ({
-        ...latest,
-        status: latest.status === "Running" ? "Unavailable" : latest.status,
-        job: {
-          state: "FAILED",
-          attempts: current!.job!.attempts,
-          error: (error instanceof Error ? error.message : String(error)).slice(
-            0,
-            256,
-          ),
-        },
-      }));
-      publish(failed);
+    if (signal.aborted) return;
+    let pcm: Float32Array<ArrayBuffer> | undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal.aborted) return;
+      const current = await mutateTrack(track.id, (latest) => {
+        if (signal.aborted) return latest;
+        return {
+          ...latest,
+          job: { state: "RUNNING", attempts: (latest.job?.attempts ?? 0) + 1 },
+        };
+      });
+      if (signal.aborted) return;
+      publish(current);
+      try {
+        if (!pcm) {
+          const buffer =
+            decoded ?? (await ctx.decodeAudioData(await bytesFor(current)));
+          if (signal.aborted) throw cancelled();
+          const offline = new OfflineAudioContext(
+            1,
+            Math.max(1, Math.floor(Math.min(90, buffer.duration) * 11025)),
+            11025,
+          );
+          const source = offline.createBufferSource();
+          source.buffer = buffer;
+          source.connect(offline.destination);
+          source.start();
+          pcm = (await offline.startRendering()).getChannelData(0).slice();
+        }
+        if (signal.aborted) throw cancelled();
+        const analysis = window.localMusic
+          ? await window.localMusic.analyze(
+              new Uint8Array(pcm.buffer),
+              job.requestId,
+            )
+          : await estimateInWorker(pcm.slice(), signal);
+        const done = await mutateTrack(track.id, (latest) => {
+          if (signal.aborted) return latest;
+          return {
+            ...latest,
+            ...(latest.status === "Manual" ? {} : analysis),
+            status:
+              latest.status === "Manual"
+                ? "Manual"
+                : analysis.bpm || analysis.key
+                  ? "Estimated"
+                  : "Unavailable",
+            job: { state: "COMPLETED", attempts: latest.job?.attempts ?? 0 },
+          };
+        });
+        if (!signal.aborted) publish(done);
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        const delay = 1000 * 2 ** attempt;
+        const retry = !!pcm && attempt < 2;
+        const failed = await mutateTrack(track.id, (latest) => {
+          if (signal.aborted) return latest;
+          return {
+            ...latest,
+            status: latest.status === "Running" ? "Unavailable" : latest.status,
+            job: {
+              state: retry ? "RETRY_WAIT" : "FAILED",
+              attempts: latest.job?.attempts ?? 0,
+              error: (error instanceof Error
+                ? error.message
+                : String(error)
+              ).slice(0, 256),
+              nextRetryAt: retry ? Date.now() + delay : undefined,
+            },
+          };
+        });
+        if (signal.aborted) return;
+        publish(failed);
+        if (!retry) return;
+        try {
+          await waitForRetry(delay, signal);
+        } catch {
+          return;
+        }
+      }
     }
   };
   const run = analysisQueue.then(execute);
   analysisQueue = run.catch(() => {});
-  return run.finally(() => queued.delete(track.id));
+  return run.finally(() => {
+    if (!signal.aborted && jobs.get(track.id) === job) jobs.delete(track.id);
+  });
 }
 export async function recoverAnalysisJobs() {
   const tracks = await localTracks();
@@ -211,7 +287,8 @@ export async function recoverAnalysisJobs() {
     if (
       t.status === "Running" ||
       t.job?.state === "RUNNING" ||
-      t.job?.state === "PENDING"
+      t.job?.state === "PENDING" ||
+      t.job?.state === "RETRY_WAIT"
     ) {
       t.status = t.status === "Running" ? "Unavailable" : t.status;
       t.job = {
@@ -225,26 +302,38 @@ export async function recoverAnalysisJobs() {
   return tracks;
 }
 
-function estimateInWorker(pcm: Float32Array<ArrayBuffer>) {
+function estimateInWorker(pcm: Float32Array<ArrayBuffer>, signal: AbortSignal) {
   return new Promise<Analysis>((resolve, reject) => {
     const worker = new Worker(
       new URL("./estimate.worker.ts", import.meta.url),
       { type: "module" },
     );
-    const timeout = setTimeout(() => {
+    const finish = () => {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
       worker.terminate();
+    };
+    const abort = () => {
+      finish();
+      reject(cancelled());
+    };
+    const timeout = setTimeout(() => {
+      finish();
       reject(Error("Analysis timed out. Retry the job."));
     }, 45000);
     worker.onmessage = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
+      finish();
       resolve(e.data);
     };
     worker.onerror = (e) => {
-      clearTimeout(timeout);
-      worker.terminate();
+      finish();
       reject(Error(e.message));
     };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
+      return;
+    }
     worker.postMessage(pcm, [pcm.buffer]);
   });
 }

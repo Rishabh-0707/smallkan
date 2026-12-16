@@ -16,3 +16,7 @@ Use the commands in README.md. The production build type-checks strict TypeScrip
 10. Disconnect networking after installing dependencies. Reopen the app, import an authorized file, correct metadata, practice a lesson and restore saved settings. Repeat with Python unavailable.
 
 Record the operating system, audio device, sample rate, track IDs, action and observed result for failures. Speaker playback, audible artifacts, real device latency and long sessions need human verification. Automated signal tests do not measure audience response or artistic quality.
+
+## Extended regression run
+
+Use SMALLKAN_SOAK_SECONDS=600 npm run test:reliability for a ten-minute software soak, or a value up to 3600 for one hour. Run on the target laptop with its normal audio device and power settings. Repeat manual listening with local audio while retrying and cancelling analysis. The automated test exercises real audio nodes and measured output, and reports its actual checks. Device scheduling, output latency and perceptual artifacts need separate observations.

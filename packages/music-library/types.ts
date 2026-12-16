@@ -15,8 +15,15 @@ export interface Track {
   status:
     "Score" | "Pending" | "Running" | "Estimated" | "Manual" | "Unavailable";
   job?: {
-    state: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+    state:
+      | "PENDING"
+      | "RUNNING"
+      | "RETRY_WAIT"
+      | "COMPLETED"
+      | "FAILED"
+      | "CANCELLED";
     attempts: number;
+    nextRetryAt?: number;
     error?: string;
   };
   confidence?: number;

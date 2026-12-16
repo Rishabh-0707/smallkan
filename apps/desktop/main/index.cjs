@@ -30,6 +30,7 @@ let win,
   db,
   media,
   active = false;
+let activeAnalysis;
 const validID = (id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
 function safeTrack(t) {
   if (
@@ -56,7 +57,14 @@ function safeTrack(t) {
     throw Error("Invalid beatgrid origin");
   if (
     t.job &&
-    (!["PENDING", "RUNNING", "COMPLETED", "FAILED"].includes(t.job.state) ||
+    (![
+      "PENDING",
+      "RUNNING",
+      "RETRY_WAIT",
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED",
+    ].includes(t.job.state) ||
       !Number.isInteger(t.job.attempts) ||
       t.job.attempts < 0)
   )
@@ -66,6 +74,9 @@ function safeTrack(t) {
       ? {
           state: t.job.state,
           attempts: t.job.attempts,
+          nextRetryAt: Number.isFinite(t.job.nextRetryAt)
+            ? t.job.nextRetryAt
+            : undefined,
           error:
             typeof t.job.error === "string"
               ? t.job.error.slice(0, 256)
@@ -124,8 +135,10 @@ function writeTrack(t) {
     throw e;
   }
 }
-async function analyze(bytes) {
+async function analyze(bytes, requestId) {
   if (
+    typeof requestId !== "string" ||
+    !/^[a-f0-9-]{36}$/.test(requestId) ||
     active ||
     !(bytes instanceof Uint8Array) ||
     bytes.byteLength > 11025 * 90 * 4 ||
@@ -140,6 +153,7 @@ async function analyze(bytes) {
         [path.join(root, "services/music-analysis/analyze.py")],
         { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
       );
+      activeAnalysis = { requestId, child };
       let output = "";
       const timeout = setTimeout(() => child.kill(), 45000);
       child.stdout.on("data", (s) => {
@@ -164,6 +178,7 @@ async function analyze(bytes) {
     });
   } finally {
     active = false;
+    activeAnalysis = undefined;
   }
 }
 app.whenReady().then(async () => {
@@ -211,6 +226,12 @@ app.whenReady().then(async () => {
     return fs.readFile(path.join(media, id));
   });
   rpc("analyze", analyze);
+  rpc("cancelAnalysis", (requestId) => {
+    if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId))
+      throw Error("Invalid analysis request");
+    if (activeAnalysis?.requestId === requestId)
+      activeAnalysis.child.kill("SIGKILL");
+  });
   rpc("exportRecording", async (bytes, extension) => {
     if (
       !(bytes instanceof Uint8Array) ||
@@ -260,6 +281,12 @@ app.whenReady().then(async () => {
         backgroundThrottling: false,
       },
     });
+    win.webContents.on(
+      "did-start-navigation",
+      (_event, _url, isInPlace, isMainFrame) => {
+        if (isMainFrame && !isInPlace) activeAnalysis?.child.kill("SIGKILL");
+      },
+    );
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.loadURL("smallkan://studio/");
@@ -273,4 +300,7 @@ app.whenReady().then(async () => {
   });
 });
 app.on("window-all-closed", () => app.quit());
-app.on("will-quit", () => db?.close());
+app.on("will-quit", () => {
+  activeAnalysis?.child.kill("SIGKILL");
+  db?.close();
+});

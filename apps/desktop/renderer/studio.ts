@@ -7,6 +7,7 @@ import {
   bytesFor,
   recoverAnalysisJobs,
   retryAnalysis,
+  cancelAnalysis,
   importFile,
   mutateTrack,
 } from "../../../packages/music-library/library";
@@ -455,6 +456,14 @@ export function restorePattern() {
 export async function retryTrack(t: Track) {
   try {
     await retryAnalysis(t, audio.ctx, upsert);
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
+export async function cancelTrackAnalysis(t: Track) {
+  try {
+    await cancelAnalysis(t.id, upsert);
   } catch (e) {
     notify(message(e));
   }

@@ -102,7 +102,7 @@ The integration flows exercise deck transport, mode changes, cue and loop contro
 
 The draft uses whole-track decoding, projected constant-tempo grids and playback-rate pitch changes. Limit imports to 100 MiB and twenty minutes per track. Filename and embedded tag fallback apply when metadata is incomplete. Inference on a short excerpt can miss a later tempo or key change. Automatic suggestions use deterministic local rules. The recording remains in memory until export. Long recording sessions, large-library performance, headphone cue routing, hardware latency, signed packaging and cross-platform distribution require further work.
 
-The next milestone is sustained-playback profiling on real hardware, automatic job cancellation and dynamic beatgrids. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
+The next milestone is sustained-playback profiling on real hardware, dynamic beatgrids and device-level dropout diagnostics. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
 
 - [Master product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Feature matrix](docs/FEATURE_MATRIX.md)
@@ -122,6 +122,20 @@ Project source, original practice arrangements and synthesized assets are availa
 
 Open a track row menu to edit BPM, key and the first downbeat in source seconds. For a loaded track, seek to its first strong beat and choose Use deck playhead as downbeat, then save. Downbeats repeat every four beats. Changes persist for local and practice tracks and feed waveform markers, newly created loops and synchronization. Existing active loops retain their chosen region. This editor handles a constant-tempo 4/4 grid.
 
-The same dialog shows analysis state and offers Retry analysis. Jobs run serially and persist pending/running/completed/failed states, attempt counts and bounded error details. On reopening, interrupted jobs become failed and can be retried. Missing Python or unsupported analysis leaves manual playback available. Retrying preserves manually corrected BPM, key and grid origin. Cancellation and automatic retry backoff remain planned.
+The same dialog shows analysis state and offers Retry analysis. Jobs run serially and persist pending/running/completed/failed states, attempt counts and bounded error details. On reopening, interrupted jobs become failed and can be retried. Missing Python or unsupported analysis leaves manual playback available. Retrying preserves manually corrected BPM, key and grid origin. Queued work, active analysis and retry waits can now be cancelled. Worker failures retry automatically after 1 and 2 seconds, for at most three attempts per explicit run. Decode and file-access failures stop immediately. Cancelled jobs remain cancelled after restart. Interrupted pending, active or waiting jobs reopen as failed for explicit recovery.
 
 The reliability test executes sixty seek/rate/pause cycles, checks the audio clock and loop wrapping, verifies competing loads and invalid-decode preservation, and disposes sample, sequencer and context resources. Human listening and long-duration device testing remain required.
+
+## Analysis cancellation and longer reliability checks
+
+Open a local track's metadata dialog and choose Cancel analysis while its job is pending, running or waiting to retry. Desktop cancellation terminates only the managed analysis process associated with that request. The browser preview terminates its analysis worker. Cancellation during native decoding takes effect at the next boundary, before inference or results commit. Late results are discarded. Retrying preserves manual grid, BPM and key corrections.
+
+Automatic retries apply to worker failures and timeouts. The serial queue stays bounded to one active analysis, including its retry waits. Attempt counts are cumulative across explicit runs. A completed silent or ambiguous analysis stays completed with unknown fields. Restart recovery requires an explicit Retry action.
+
+The reliability command now defaults to a two-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
+
+```sh
+SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
+```
+
+The verified two-minute run produced nonzero output on 477 of 477 checks. These checks cover software signal and transport continuity. Hardware latency, audible artifacts and a full performance-length set still require device tests.

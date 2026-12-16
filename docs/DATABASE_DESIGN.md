@@ -11,3 +11,7 @@ Versioned migrations should run before services start as new schemas appear. Ext
 ## Analysis job compatibility
 
 Track JSON now optionally contains a job object with state, attempts and a bounded error string. Existing records without this field remain valid and require no SQL migration. Metadata mutations in the renderer serialize manual corrections and job commits so completion reads the latest manual values. Interrupted pending/running jobs reopen as failed with a retry explanation. Practice grid corrections stay in namespaced local settings.
+
+## Cancellation and retry metadata
+
+Job state now also supports RETRY_WAIT and CANCELLED. RETRY_WAIT stores nextRetryAt as a diagnostic wall-clock timestamp. Attempt counts increase only when an attempt begins. Backoff uses cancellable timers, while playback remains on AudioContext time. Each explicit run permits three worker attempts. Queue entries carry an in-memory request token and AbortController. The native cancellation endpoint matches the active request token before terminating its child. Updates check cancellation inside the serialized metadata mutation, preserving manual corrections and rejecting late results. Reopening marks interrupted pending, running and waiting jobs failed. Cancelled records are retained. No SQL migration is required for these additive JSON fields.

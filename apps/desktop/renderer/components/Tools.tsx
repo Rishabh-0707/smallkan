@@ -12,6 +12,7 @@ import {
   command,
   correct,
   retryTrack,
+  cancelTrackAnalysis,
   lessons,
   message,
   notify,
@@ -209,6 +210,9 @@ function Settings() {
 }
 function Edit() {
   const t = state().edit!;
+  const job = useStudio((s) => s.tracks.find((row) => row.id === t.id)?.job);
+  const busy =
+    !!job && ["PENDING", "RUNNING", "RETRY_WAIT"].includes(job.state);
   const [bpm, setBpm] = useState(t.bpm?.toString() ?? ""),
     [key, setKey] = useState(t.key ?? ""),
     [err, setErr] = useState(""),
@@ -295,20 +299,25 @@ function Edit() {
       {t.source === "local" && (
         <>
           <p>
-            {state().tracks.find((row) => row.id === t.id)?.job?.state ??
-              "Analysis available"}{" "}
-            · {state().tracks.find((row) => row.id === t.id)?.job?.error ?? ""}
+            {job?.state ?? "Analysis available"} · {job?.error ?? ""}
+            {job?.nextRetryAt ? " · Retrying automatically" : ""}
           </p>
           <button
             type="button"
-            disabled={
-              state().tracks.find((row) => row.id === t.id)?.job?.state ===
-              "RUNNING"
-            }
+            disabled={busy}
             onClick={() => void retryTrack(t)}
           >
             Retry analysis
           </button>
+          {busy && (
+            <button type="button" onClick={() => void cancelTrackAnalysis(t)}>
+              Cancel analysis
+            </button>
+          )}
+          <small>
+            Worker failures retry twice after 1 and 2 seconds. Cancel stops
+            queued work, retry waits and active analysis.
+          </small>
         </>
       )}
       <p>{err}</p>

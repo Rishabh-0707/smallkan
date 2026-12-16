@@ -44,3 +44,15 @@ An initial extended following run detected phase drift. The scheduling update no
 The extended run completed 600.1 seconds with 2344/2344 nonzero master-output checks, no beat-phase failures, zero late sequencer steps, zero clock stalls and zero follower scheduling deadline misses. It crossed repeated source tempo boundaries and loop wraps, changed master tempo every 240 checks, and verified resource disposal. An offline rendered pulse train matched evenly spaced master beats within 1 ms. Additional short regressions verified unsupported-tempo rejection, safe release after an edited map, manual takeover and restart of an ended following track.
 
 Testing used the local verification checkout and the verified source and launch build were copied back. Tempo-change detection covers the first 90 seconds and regular low-band pulses. Broad musical accuracy, pitch-preserving stretch, hardware underruns and perceptual listening remain pending.
+
+## Key lock, complex rhythms and fifteen-minute playback
+
+Strict TypeScript/Vite build, lint and 24 Vitest tests passed. Seven Python DSP tests passed, including constant score references, regular changing pulses, silence, invalid input, missing pulses and complex fixtures with swung hats, snares, missing kicks and syncopated ghost notes. The changing complex fixture met its 1-second timing and 2-BPM tolerances. These fixture bounds do not establish general musical accuracy.
+
+The browser and Electron workflows passed. Electron verified same-origin worklet loading, key-lock controls, tempo adjustment, eight pause/resume cycles and manual bypass. A simulated processor-error event restored direct playback. Dedicated offline stereo renders tested 0.75×, 0.8×, 1.2× and 1.25× source rates with and without key lock. Locked frequencies stayed within 0.5% of 440/660 Hz, with steady-state silent blocks below 1%. First audible output in these 48 kHz renders ranged from 98.7 to 106.7 ms. That startup delay is currently uncompensated.
+
+The extended dual-deck/key-lock/following/sequencer run passed for 900.2 seconds with 3572/3572 nonzero master-output observations, zero sequencer late steps, zero clock stalls and zero follower scheduling deadline misses. Mapped source phase and loop checks passed. The two key-lock processors reported 2 and 116 short blocks respectively across 337500 processed blocks each after the warm-up baseline. Short blocks represent DSP output-buffer shortages and can affect transients. They are recorded even though all sampled master-output checks were nonzero.
+
+The run also checked rendered pulse timing, unsupported master-tempo rejection, edited-map following release, ended-track restart, manual takeover, injected processor-error recovery, bypass and resource disposal. SoundTouchJS 2.1.1 dependencies are pinned and MPL-2.0 license/source notices ship with the build. Tests ran from the local verification checkout. Source, dependencies and launch assets were updated in the workspace.
+
+Human listening, physical beat alignment with mixed locked/unlocked paths, latency compensation, transient/stereo quality and device underrun measurements remain pending.

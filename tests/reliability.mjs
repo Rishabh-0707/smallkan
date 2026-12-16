@@ -4,7 +4,7 @@ import { createServer } from "vite";
 const server = await createServer({
   server: { port: 0, host: "127.0.0.1", watch: null, hmr: false },
 });
-const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 600);
+const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 900);
 if (!Number.isFinite(soakSeconds) || soakSeconds < 10 || soakSeconds > 3600)
   throw Error("SMALLKAN_SOAK_SECONDS must be 10–3600");
 let browser;
@@ -118,6 +118,8 @@ try {
         throw Error("Missed sequencer deadline was not diagnosed");
       engine.diagnostics.reset();
       engine.setTempo(120);
+      await engine.setKeyLock("A", true);
+      await engine.setKeyLock("B", true);
       if (!engine.follow("A", true) || !engine.follow("B", true))
         throw Error("Continuous following was rejected");
       // Render a known changing-tempo pulse train through the same rate planner.
@@ -150,6 +152,12 @@ try {
       )
         throw Error("Rendered following pulses drift from master beats");
 
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const keyStart = Object.values(engine.channels).map(
+        (c) => c.keyLockMetrics,
+      );
+      if (keyStart.some((s) => !s))
+        throw Error("Key-lock processor did not report metrics");
       const data = new Float32Array(engine.meter.fftSize);
       const started = engine.ctx.currentTime,
         stop = performance.now() + soakSeconds * 1000;
@@ -198,6 +206,28 @@ try {
         throw Error("Output signal missing during soak");
       const elapsed = engine.ctx.currentTime - started;
       const diagnostics = engine.diagnostics.snapshot();
+      const keyEnd = Object.values(engine.channels).map(
+        (c) => c.keyLockMetrics,
+      );
+      const keyShortBlocks = keyEnd.map(
+        (m, i) => m.shortBlocks - keyStart[i].shortBlocks,
+      );
+      const keyBlocks = keyEnd.map((m, i) => m.blocks - keyStart[i].blocks);
+      if (
+        keyEnd.some(
+          (m, i) => !m || !engine.channels[i === 0 ? "A" : "B"].keyLock,
+        )
+      )
+        throw Error("Key lock stopped during soak");
+      if (
+        keyShortBlocks.some(
+          (count, i) => count / Math.max(1, keyBlocks[i]) > 0.01,
+        )
+      )
+        throw Error(
+          "Key-lock processing had excessive short blocks " +
+            JSON.stringify({ keyShortBlocks, keyBlocks }),
+        );
       if (diagnostics.contextInterruptions || diagnostics.clockStalls)
         throw Error(
           "Unexpected context interruption or clock stall during soak",
@@ -229,10 +259,34 @@ try {
       engine.set("A", "rate", 1);
       if (engine.channels.A.followBpm !== null)
         throw Error("Manual rate did not release following");
+      if (!engine.channels.A.keyLock) await engine.setKeyLock("A", true);
+      let processorFailure = "";
+      engine.onKeyLockError = (reason) => {
+        processorFailure = reason;
+      };
+      engine.channels.A.keyNode.dispatchEvent(new Event("processorerror"));
+      if (
+        engine.channels.A.keyLock ||
+        !processorFailure ||
+        !engine.channels.A.playing
+      )
+        throw Error(
+          "Processor failure did not restore direct playback " +
+            JSON.stringify({
+              keyLock: engine.channels.A.keyLock,
+              playing: engine.channels.A.playing,
+              processorFailure,
+              handler: typeof engine.channels.A.keyNode?.onprocessorerror,
+            }),
+        );
+      await engine.setKeyLock("A", false);
+      if (engine.channels.A.keyLock) throw Error("Key lock did not disable");
       engine.stopSequence();
       await engine.dispose();
       return {
         diagnostics,
+        keyShortBlocks,
+        keyBlocks,
         checks,
         signalChecks,
         elapsed,
@@ -261,7 +315,7 @@ try {
     },
   );
   console.log(
-    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing and disposal`,
+    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
   );
 } finally {
   clearTimeout(deadline);

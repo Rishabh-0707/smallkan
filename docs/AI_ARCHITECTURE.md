@@ -27,3 +27,9 @@ Evaluate generalization using independent rights-cleared music and DJ-labelled t
 A new conservative onset-interval pass finds six consecutive stable low-band pulse intervals. It emits an initial tempo and ordered change candidates when the local pulse rate changes by at least 3 BPM or 3.5%. Candidate tempos are bounded to 65–185 BPM. Near-octave changes are suppressed as ambiguous. Only a map with accepted changes replaces the global initial BPM. Key estimation remains unchanged.
 
 Analysis provenance is spectral-grid-py/2, with analyzedSeconds and estimated tempoChanges stored locally. The existing 90-second PCM limit remains. Manual metadata and maps are retained during retry. The constant original arrangements, a synthetic 120→100→150 sequence, silence and interrupted pulses are regression material. Broader musical generalization, smooth ramp detection and downbeat confidence remain open.
+
+## Complex-rhythm estimator version 3
+
+The regular six-interval detector remains the first pass. If it finds no changes, a bounded eight-second tempogram-like pass evaluates correlations at one, two and three candidate beat lags. Low-band onset flux dominates, with a 15% normalized wide-band contribution. One-second window hops are grouped into stable local tempo runs, and a phase-coherence split refines each proposed transition. Near-octave jumps remain suppressed.
+
+Regression material now includes swung hats, missing kicks, snare backbeats and syncopated ghost kicks, with both constant and changing tempo. The changing complex fixture requires estimated points within one second and tempo within 2 BPM. These bounds describe fixtures, not general musical accuracy. The 90-second coverage limit and manual review remain in effect.

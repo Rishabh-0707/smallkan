@@ -1,3 +1,4 @@
+import { KeyLockNode, registerKeyLock } from "./key-lock";
 import { canFollow, followPlan, type RatePoint } from "./follow";
 import { AudioDiagnostics } from "./diagnostics";
 import { gridLoop, beatAt, timeAtBeat, tempoAt } from "./grid";
@@ -81,6 +82,12 @@ class Channel {
   cues: (number | null)[] = Array(4).fill(null);
   settings = { ...defaults };
   followBpm: number | null = null;
+  keyLock = false;
+  keyLockRevision = 0;
+  private keyNode: KeyLockNode | null = null;
+  private silentInput: ConstantSourceNode | null = null;
+  private keyTail: ReturnType<typeof setTimeout> | undefined;
+  private retiredKeyNodes = new Set<Promise<void>>();
   private ratePlan: RatePoint[] = [];
   private scheduledUntil = 0;
   revision = 0;
@@ -103,6 +110,7 @@ class Channel {
     readonly notifyEnd: () => void,
     readonly onFollowLate: (ms: number) => void,
     readonly onFollowError: (reason: string) => void,
+    readonly onKeyLockError: (reason: string) => void,
   ) {
     this.input = ctx.createGain();
     this.input.gain.value = 0.75;
@@ -139,6 +147,36 @@ class Channel {
     this.reverb = ctx.createGain();
     this.reverb.gain.value = 0;
     this.lp.connect(verb).connect(this.reverb).connect(this.vol);
+  }
+  get keyLockMetrics() {
+    return this.keyNode?.metrics ?? null;
+  }
+  private retireKeyNode() {
+    clearTimeout(this.keyTail);
+    this.silentInput?.stop();
+    this.silentInput?.disconnect();
+    this.silentInput = null;
+    if (this.keyNode) {
+      const old = this.keyNode;
+      this.keyNode = null;
+      const disposal = old.dispose();
+      this.retiredKeyNodes.add(disposal);
+      void disposal.finally(() => this.retiredKeyNodes.delete(disposal));
+    }
+  }
+  async drainKeyNodes() {
+    this.retireKeyNode();
+    await Promise.all(this.retiredKeyNodes);
+  }
+  setKeyLock(on: boolean) {
+    const live = this.playing;
+    this.pause();
+    this.keyLock = on;
+    if (live) this.play();
+  }
+  private setSourceRate(rate: number, time: number) {
+    this.source?.playbackRate.setValueAtTime(rate, time);
+    this.keyNode?.rate.setValueAtTime(rate, time);
   }
   get playing() {
     return this.source !== null;
@@ -187,8 +225,9 @@ class Channel {
       this.loop,
     );
     this.source.playbackRate.cancelScheduledValues(now);
+    this.keyNode?.rate.cancelScheduledValues(now);
     for (const point of this.ratePlan)
-      this.source.playbackRate.setValueAtTime(point.rate, point.time);
+      this.setSourceRate(point.rate, point.time);
     this.settings.rate = this.ratePlan[0].rate;
     this.scheduledUntil = now + 0.75;
   }
@@ -204,10 +243,12 @@ class Channel {
     this.started = now;
     this.settings.rate = rate;
     this.source?.playbackRate.cancelScheduledValues(now);
-    this.source?.playbackRate.setValueAtTime(rate, now);
+    this.keyNode?.rate.cancelScheduledValues(now);
+    this.setSourceRate(rate, now);
   }
   pause() {
     this.offset = this.at;
+    this.retireKeyNode();
     this.ratePlan = [];
     this.scheduledUntil = 0;
     if (this.source) {
@@ -229,7 +270,27 @@ class Channel {
       node.loopStart = this.loop.start;
       node.loopEnd = this.loop.end;
     }
-    node.connect(this.input);
+    this.retireKeyNode();
+    if (this.keyLock) {
+      const keyNode = new KeyLockNode(this.ctx);
+      this.keyNode = keyNode;
+      keyNode.rate.value = this.settings.rate;
+      this.silentInput = this.ctx.createConstantSource();
+      this.silentInput.offset.value = 0;
+      this.silentInput.connect(keyNode);
+      this.silentInput.start();
+      node.connect(keyNode).connect(this.input);
+      keyNode.addEventListener("processorerror", () => {
+        if (this.keyNode !== keyNode) return;
+        const live = this.playing;
+        this.pause();
+        this.keyLock = false;
+        if (live) this.play();
+        this.onKeyLockError(
+          "Key lock processor failed. Playback resumed with rate-based pitch.",
+        );
+      });
+    } else node.connect(this.input);
     this.ratePlan = [];
     this.scheduledUntil = 0;
     this.source = node;
@@ -240,6 +301,7 @@ class Channel {
         this.source = null;
         this.offset = this.buffer?.duration ?? 0;
         this.notifyEnd();
+        this.keyTail = setTimeout(() => this.retireKeyNode(), 500);
       }
     };
     this.scheduleFollowing();
@@ -263,7 +325,7 @@ class Channel {
       this.stopFollowing();
       this.offset = this.at;
       this.started = this.ctx.currentTime;
-      this.source?.playbackRate.setValueAtTime(v, this.started);
+      this.setSourceRate(v, this.started);
     } else if (param === "filter") {
       smooth(this.hp.frequency, 18 * 100 ** Math.max(0, v), this.ctx);
       smooth(
@@ -308,11 +370,13 @@ export interface AudioEngine {
   mix: (x: number) => void;
   sync: (id: DeckID) => boolean;
   follow: (id: DeckID, on: boolean) => boolean;
+  setKeyLock: (id: DeckID, on: boolean) => Promise<void>;
   pad: (v: number) => Promise<void>;
 }
 export class WebAudioEngine implements AudioEngine {
   onTransportEnd = () => {};
   onFollowError: (reason: string) => void = () => {};
+  onKeyLockError: (reason: string) => void = () => {};
   diagnostics = new AudioDiagnostics();
   private diagnosticTimer: ReturnType<typeof setInterval>;
   private followTimer: ReturnType<typeof setInterval>;
@@ -366,6 +430,7 @@ export class WebAudioEngine implements AudioEngine {
         () => this.onTransportEnd(),
         (ms) => this.diagnostics.followLate(ms),
         (reason) => this.onFollowError(reason),
+        (reason) => this.onKeyLockError(reason),
       ),
       B: new Channel(
         ctx,
@@ -374,6 +439,7 @@ export class WebAudioEngine implements AudioEngine {
         () => this.onTransportEnd(),
         (ms) => this.diagnostics.followLate(ms),
         (reason) => this.onFollowError(reason),
+        (reason) => this.onKeyLockError(reason),
       ),
     };
     this.mix(0.5);
@@ -400,6 +466,13 @@ export class WebAudioEngine implements AudioEngine {
     if (ch.revision !== rev) return false;
     ch.install(t, buffer);
     return true;
+  }
+  async setKeyLock(id: DeckID, on: boolean) {
+    const ch = this.channels[id],
+      revision = ++ch.keyLockRevision;
+    if (on) await registerKeyLock(this.ctx);
+    if (ch.keyLockRevision !== revision || this.ctx.state === "closed") return;
+    ch.setKeyLock(on);
   }
   async toggle(id: DeckID) {
     await this.ctx.resume();
@@ -613,6 +686,9 @@ export class WebAudioEngine implements AudioEngine {
     this.stopSequence();
     this.record?.stop();
     deckIDs.forEach((id) => this.channels[id].pause());
+    await Promise.all(
+      Object.values(this.channels).map((c) => c.drainKeyNodes()),
+    );
     await this.ctx.close();
   }
 }

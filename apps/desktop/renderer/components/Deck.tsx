@@ -415,9 +415,18 @@ export function Deck({ id }: { id: DeckID }) {
           >
             Follow master {ch.followBpm !== null ? "on" : "off"}
           </button>
+          <button
+            aria-label={"Key lock Deck " + id}
+            aria-pressed={ch.keyLock}
+            className={ch.keyLock ? "loop-on" : ""}
+            onClick={() => command({ type: "keyLock", id })}
+          >
+            Key lock {ch.keyLock ? "on" : "off"}
+          </button>
           <small>
-            Following adjusts playback rate across tempo changes. Changing speed
-            also changes pitch. Manual tempo adjustment releases following.
+            Following adjusts playback rate across tempo changes. Key lock
+            preserves pitch with added processing latency. Manual tempo
+            adjustment releases following.
           </small>
           <div className="row">
             <span>Hot cues</span>

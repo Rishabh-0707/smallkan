@@ -149,6 +149,7 @@ export const state = useStudio.getState,
 export const refresh = () => patch((s) => ({ rev: s.rev + 1 }));
 audio.onTransportEnd = refresh;
 audio.onFollowError = notify;
+audio.onKeyLockError = notify;
 let flash: ReturnType<typeof setTimeout>,
   padTimer: ReturnType<typeof setTimeout>,
   fade: ReturnType<typeof setInterval> | undefined;
@@ -321,7 +322,7 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 type Command =
-  | { type: "play" | "sync" | "cue" | "follow"; id: DeckID }
+  | { type: "play" | "sync" | "cue" | "follow" | "keyLock"; id: DeckID }
   | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm" | "pad"; value: number }
@@ -344,6 +345,9 @@ export async function command(c: Command) {
         cancelFade();
         audio.channels[c.id].pause();
         audio.seek(c.id, audio.channels[c.id].cues[0] ?? 0);
+        break;
+      case "keyLock":
+        await audio.setKeyLock(c.id, !audio.channels[c.id].keyLock);
         break;
       case "follow":
         cancelFade();

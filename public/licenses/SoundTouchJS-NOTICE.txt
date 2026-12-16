@@ -1,0 +1,17 @@
+smallkan uses unmodified SoundTouchJS DSP components:
+@soundtouchjs/worklet-base 2.1.1
+@soundtouchjs/core 2.1.1
+@soundtouchjs/interpolation-strategy-lanczos 2.1.1
+
+Copyright (c) Steve 'Cutter' Blades and SoundTouchJS contributors.
+These components are licensed under Mozilla Public License 2.0.
+The license is included in SoundTouchJS-MPL-2.0.txt.
+
+The corresponding preferred source code is available at release v2.1.1,
+commit d9e39a7ddcf74c7a145bbba45856f30068c82b79:
+https://github.com/cutterbl/SoundTouchJS/tree/d9e39a7ddcf74c7a145bbba45856f30068c82b79/packages
+Source archive:
+https://github.com/cutterbl/SoundTouchJS/archive/d9e39a7ddcf74c7a145bbba45856f30068c82b79.tar.gz
+
+smallkan's own adapter and other project source remain under its MIT license.
+The MPL-covered dependency modules retain their respective notices and license.

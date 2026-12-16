@@ -17,3 +17,5 @@ The master specification and feature matrix retain the full set of requested fea
 Track-specific constant-tempo beatgrid editing, explicit job retry, cancellation, automatic worker retry backoff and a two-minute transport soak are complete. The next release gate is benchmarking imports and repeated transitions during sustained playback on the founder's target laptop. Improve unrelated future modules only after the first-mix workflow is repeatable.
 
 Manual dynamic tempo maps and software interruption diagnostics now cover the next local reliability step. Remaining work includes automatic tempo-change detection, continuous tempo-following and warping, native device underrun reporting, and device-level full-set listening and soak tests. Fixed-tempo approved blends remain available.
+
+This milestone adds bounded automatic tempo-change estimates and continuous following of master BPM. Remaining timing work includes general music validation, smooth tempo ramps, live-onset phase correction, leader-deck following, pitch-preserving key lock and native scheduling. Long UI stalls and target-device listening remain release gates.

@@ -407,7 +407,18 @@ export function Deck({ id }: { id: DeckID }) {
             />
             {Math.round(ch.settings.rate * 100)}%
           </label>
-          <small>Changing speed also changes pitch.</small>
+          <button
+            aria-label={"Follow master Deck " + id}
+            aria-pressed={ch.followBpm !== null}
+            className={ch.followBpm !== null ? "loop-on" : ""}
+            onClick={() => command({ type: "follow", id })}
+          >
+            Follow master {ch.followBpm !== null ? "on" : "off"}
+          </button>
+          <small>
+            Following adjusts playback rate across tempo changes. Changing speed
+            also changes pitch. Manual tempo adjustment releases following.
+          </small>
           <div className="row">
             <span>Hot cues</span>
             {ch.cues.map((cue, i) => (
@@ -577,7 +588,7 @@ function LiveTempo({ id }: { id: DeckID }) {
     const ch = audio.channels[id],
       t = ch.track;
     return t?.bpm
-      ? ((tempoAt(t, ch.at) ?? t.bpm) * ch.settings.rate).toFixed(1)
+      ? ((tempoAt(t, ch.at) ?? t.bpm) * ch.currentRate).toFixed(1)
       : "—";
   };
   const [value, setValue] = useState(read);

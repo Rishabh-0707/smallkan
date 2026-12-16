@@ -1,7 +1,13 @@
 import type { Track } from "./types";
 type Analysis = Pick<
   Track,
-  "bpm" | "key" | "firstBeat" | "confidence" | "analysisVersion"
+  | "bpm"
+  | "key"
+  | "firstBeat"
+  | "confidence"
+  | "analysisVersion"
+  | "tempoChanges"
+  | "analyzedSeconds"
 >;
 interface LibraryIPC {
   exportRecording(bytes: Uint8Array, extension: string): Promise<boolean>;

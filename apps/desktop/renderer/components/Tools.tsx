@@ -244,6 +244,13 @@ function Edit() {
           ? "Original score metadata"
           : t.status + " · " + (t.analysisVersion ?? "manual mixing available")}
       </p>
+      {t.analyzedSeconds !== undefined && (
+        <small>
+          Tempo changes are estimates from the first{" "}
+          {t.analyzedSeconds.toFixed(1)} seconds. Listen and correct the map
+          before following it.
+        </small>
+      )}
       <label>
         BPM
         <input
@@ -606,7 +613,8 @@ function AudioDiagnosticsPanel() {
       <h3>Audio interruption diagnostics</h3>
       <p>
         Context interruptions {data.contextInterruptions} · Clock stalls{" "}
-        {data.clockStalls} · Late sequencer steps {data.lateSteps}
+        {data.clockStalls} · Late sequencer steps {data.lateSteps} · Follower
+        deadlines {data.followDeadlines}
       </p>
       <small>
         Largest missed step deadline {data.maxLatenessMs.toFixed(1)} ms. Context

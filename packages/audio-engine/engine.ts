@@ -1,3 +1,4 @@
+import { canFollow, followPlan, type RatePoint } from "./follow";
 import { AudioDiagnostics } from "./diagnostics";
 import { gridLoop, beatAt, timeAtBeat, tempoAt } from "./grid";
 import {
@@ -79,6 +80,9 @@ class Channel {
   loop: Region | null = null;
   cues: (number | null)[] = Array(4).fill(null);
   settings = { ...defaults };
+  followBpm: number | null = null;
+  private ratePlan: RatePoint[] = [];
+  private scheduledUntil = 0;
   revision = 0;
   input: GainNode;
   low: BiquadFilterNode;
@@ -97,6 +101,8 @@ class Channel {
     master: AudioNode,
     impulse: AudioBuffer,
     readonly notifyEnd: () => void,
+    readonly onFollowLate: (ms: number) => void,
+    readonly onFollowError: (reason: string) => void,
   ) {
     this.input = ctx.createGain();
     this.input.gain.value = 0.75;
@@ -137,17 +143,73 @@ class Channel {
   get playing() {
     return this.source !== null;
   }
+  get currentRate() {
+    return this.playing
+      ? (this.ratePlan.findLast((p) => p.time <= this.ctx.currentTime)?.rate ??
+          this.settings.rate)
+      : this.settings.rate;
+  }
   get at() {
+    return this.positionAt(this.ctx.currentTime);
+  }
+  private positionAt(time: number) {
+    const point = this.playing
+      ? this.ratePlan.findLast((p) => p.time <= time)
+      : undefined;
     return position(
-      this.offset,
-      this.playing ? this.ctx.currentTime - this.started : 0,
-      this.settings.rate,
+      point?.offset ?? this.offset,
+      this.playing ? time - (point?.time ?? this.started) : 0,
+      point?.rate ?? this.settings.rate,
       this.buffer?.duration ?? 0,
       this.loop,
     );
   }
+  scheduleFollowing() {
+    if (!this.source || !this.buffer || !this.track || this.followBpm === null)
+      return;
+    if (!canFollow(this.track, this.followBpm)) {
+      this.stopFollowing();
+      this.onFollowError(
+        "Following released because the edited tempo map exceeds ±25% of master BPM",
+      );
+      return;
+    }
+    const now = this.ctx.currentTime,
+      at = this.positionAt(now);
+    if (this.scheduledUntil && now > this.scheduledUntil)
+      this.onFollowLate((now - this.scheduledUntil) * 1000);
+    this.ratePlan = followPlan(
+      this.track,
+      at,
+      now,
+      this.followBpm,
+      this.buffer.duration,
+      this.loop,
+    );
+    this.source.playbackRate.cancelScheduledValues(now);
+    for (const point of this.ratePlan)
+      this.source.playbackRate.setValueAtTime(point.rate, point.time);
+    this.settings.rate = this.ratePlan[0].rate;
+    this.scheduledUntil = now + 0.75;
+  }
+  stopFollowing() {
+    const now = this.ctx.currentTime,
+      at = this.positionAt(now);
+    const rate =
+      this.ratePlan.findLast((p) => p.time <= now)?.rate ?? this.settings.rate;
+    this.followBpm = null;
+    this.ratePlan = [];
+    this.scheduledUntil = 0;
+    this.offset = at;
+    this.started = now;
+    this.settings.rate = rate;
+    this.source?.playbackRate.cancelScheduledValues(now);
+    this.source?.playbackRate.setValueAtTime(rate, now);
+  }
   pause() {
     this.offset = this.at;
+    this.ratePlan = [];
+    this.scheduledUntil = 0;
     if (this.source) {
       const old = this.source;
       this.source = null;
@@ -168,6 +230,8 @@ class Channel {
       node.loopEnd = this.loop.end;
     }
     node.connect(this.input);
+    this.ratePlan = [];
+    this.scheduledUntil = 0;
     this.source = node;
     this.started = this.ctx.currentTime;
     node.onended = () => {
@@ -178,6 +242,7 @@ class Channel {
         this.notifyEnd();
       }
     };
+    this.scheduleFollowing();
     node.start(this.started, this.offset);
   }
   seek(seconds: number) {
@@ -195,6 +260,7 @@ class Channel {
   set(param: ChannelControl, value: number) {
     const v = clamp(value, ...bounds[param]);
     if (param === "rate") {
+      this.stopFollowing();
       this.offset = this.at;
       this.started = this.ctx.currentTime;
       this.source?.playbackRate.setValueAtTime(v, this.started);
@@ -241,12 +307,15 @@ export interface AudioEngine {
   set: (id: DeckID, c: ChannelControl, v: number) => void;
   mix: (x: number) => void;
   sync: (id: DeckID) => boolean;
+  follow: (id: DeckID, on: boolean) => boolean;
   pad: (v: number) => Promise<void>;
 }
 export class WebAudioEngine implements AudioEngine {
   onTransportEnd = () => {};
+  onFollowError: (reason: string) => void = () => {};
   diagnostics = new AudioDiagnostics();
   private diagnosticTimer: ReturnType<typeof setInterval>;
+  private followTimer: ReturnType<typeof setInterval>;
   private diagnosticState = () =>
     this.diagnostics.context(
       this.ctx.state,
@@ -290,11 +359,28 @@ export class WebAudioEngine implements AudioEngine {
     for (let i = 0; i < data.length; i++)
       data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
     this.channels = {
-      A: new Channel(ctx, this.bus, impulse, () => this.onTransportEnd()),
-      B: new Channel(ctx, this.bus, impulse, () => this.onTransportEnd()),
+      A: new Channel(
+        ctx,
+        this.bus,
+        impulse,
+        () => this.onTransportEnd(),
+        (ms) => this.diagnostics.followLate(ms),
+        (reason) => this.onFollowError(reason),
+      ),
+      B: new Channel(
+        ctx,
+        this.bus,
+        impulse,
+        () => this.onTransportEnd(),
+        (ms) => this.diagnostics.followLate(ms),
+        (reason) => this.onFollowError(reason),
+      ),
     };
     this.mix(0.5);
     this.samples = Array.from({ length: 16 }, (_, v) => synthesize(ctx, v));
+    this.followTimer = setInterval(() => {
+      for (const c of Object.values(this.channels)) c.scheduleFollowing();
+    }, 24);
     this.ctx.addEventListener("statechange", this.diagnosticState);
     this.diagnosticTimer = setInterval(
       () =>
@@ -324,7 +410,8 @@ export class WebAudioEngine implements AudioEngine {
         !this.sequence &&
         !this.channels.A.playing &&
         !this.channels.B.playing &&
-        ch.track?.bpm
+        ch.track?.bpm &&
+        ch.followBpm === null
       ) {
         this.setTempo(
           (tempoAt(ch.track, ch.offset) ?? ch.track.bpm) * ch.settings.rate,
@@ -333,6 +420,7 @@ export class WebAudioEngine implements AudioEngine {
           this.ctx.currentTime -
           (beatAt(ch.track, ch.offset) * 60) / this.tempo;
       }
+      if (ch.followBpm !== null) this.alignToMaster(id);
       ch.play();
     }
   }
@@ -355,11 +443,45 @@ export class WebAudioEngine implements AudioEngine {
   }
   setTempo(bpm: number) {
     if (!Number.isFinite(bpm)) return;
+    bpm = clamp(bpm, 40, 240);
+    for (const c of Object.values(this.channels))
+      if (c.followBpm !== null && c.track && !canFollow(c.track, bpm))
+        throw Error("Master tempo exceeds a following deck's ±25% range");
     const beat = ((this.ctx.currentTime - this.epoch) * this.tempo) / 60;
     this.tempo = clamp(bpm, 40, 240);
     this.epoch = this.ctx.currentTime - (beat * 60) / this.tempo;
-    for (const c of Object.values(this.channels))
+    for (const c of Object.values(this.channels)) {
       smooth(c.delay.delayTime, 45 / this.tempo, this.ctx);
+      if (c.followBpm !== null) {
+        c.followBpm = this.tempo;
+        c.scheduleFollowing();
+      }
+    }
+  }
+  private alignToMaster(id: DeckID) {
+    const c = this.channels[id];
+    if (!c.track) return;
+    const masterBeat = ((this.ctx.currentTime - this.epoch) * this.tempo) / 60;
+    const at = c.at >= (c.buffer?.duration ?? 0) - 0.001 ? 0 : c.at;
+    c.seek(
+      timeAtBeat(
+        c.track,
+        Math.max(0, Math.floor(beatAt(c.track, at))) +
+          (((masterBeat % 1) + 1) % 1),
+      ),
+    );
+  }
+  follow(id: DeckID, on: boolean) {
+    const c = this.channels[id];
+    if (!on) {
+      c.stopFollowing();
+      return true;
+    }
+    if (!c.track || !canFollow(c.track, this.tempo)) return false;
+    c.followBpm = this.tempo;
+    this.alignToMaster(id);
+    c.scheduleFollowing();
+    return true;
   }
   sync(id: DeckID) {
     const ch = this.channels[id],
@@ -367,7 +489,7 @@ export class WebAudioEngine implements AudioEngine {
     if (!ch.track?.bpm) return false;
     const referenceBpm =
       ref.playing && ref.track ? tempoAt(ref.track, ref.at) : null;
-    const bpm = referenceBpm ? referenceBpm * ref.settings.rate : this.tempo;
+    const bpm = referenceBpm ? referenceBpm * ref.currentRate : this.tempo;
     let pos = ch.at;
     if (
       ch.track.firstBeat !== null &&
@@ -383,8 +505,8 @@ export class WebAudioEngine implements AudioEngine {
     }
     const rate = bpm / (tempoAt(ch.track, pos) ?? ch.track.bpm);
     if (rate < 0.75 || rate > 1.25) return false;
-    ch.set("rate", rate);
     this.setTempo(bpm);
+    ch.set("rate", rate);
     ch.seek(pos);
     return true;
   }
@@ -485,6 +607,7 @@ export class WebAudioEngine implements AudioEngine {
     return this.record !== null;
   }
   async dispose() {
+    clearInterval(this.followTimer);
     clearInterval(this.diagnosticTimer);
     this.ctx.removeEventListener("statechange", this.diagnosticState);
     this.stopSequence();

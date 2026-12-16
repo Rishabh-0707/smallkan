@@ -1,5 +1,5 @@
 export interface AudioDiagnosticEvent {
-  kind: "context" | "clock" | "scheduler";
+  kind: "context" | "clock" | "scheduler" | "follow";
   at: number;
   detail: string;
 }
@@ -7,6 +7,7 @@ export class AudioDiagnostics {
   contextInterruptions = 0;
   clockStalls = 0;
   lateSteps = 0;
+  followDeadlines = 0;
   maxLatenessMs = 0;
   events: AudioDiagnosticEvent[] = [];
   private previous:
@@ -39,6 +40,14 @@ export class AudioDiagnostics {
     }
     this.previous = undefined;
   }
+  followLate(ms: number) {
+    this.followDeadlines++;
+    this.add(
+      "follow",
+      performance.now(),
+      "Follower scheduling horizon late by " + ms.toFixed(1) + " ms",
+    );
+  }
   missedStep(latenessMs: number) {
     this.lateSteps++;
     this.maxLatenessMs = Math.max(this.maxLatenessMs, latenessMs);
@@ -57,6 +66,7 @@ export class AudioDiagnostics {
     this.contextInterruptions = 0;
     this.clockStalls = 0;
     this.lateSteps = 0;
+    this.followDeadlines = 0;
     this.maxLatenessMs = 0;
     this.events = [];
     this.previous = undefined;
@@ -67,6 +77,7 @@ export class AudioDiagnostics {
       contextInterruptions: this.contextInterruptions,
       clockStalls: this.clockStalls,
       lateSteps: this.lateSteps,
+      followDeadlines: this.followDeadlines,
       maxLatenessMs: this.maxLatenessMs,
       events: [...this.events],
     };

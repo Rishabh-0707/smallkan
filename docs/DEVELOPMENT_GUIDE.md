@@ -26,3 +26,9 @@ Use SMALLKAN_SOAK_SECONDS=600 npm run test:reliability for a ten-minute software
 Create two tempo points on a local test track, reopen the application and compare waveform bar spacing around each point. Create a loop that crosses a tempo boundary and sync another deck at a known point. Confirm the local BPM and phase by listening, and re-sync after a later tempo change. The master sequencer stays at its chosen BPM.
 
 Open interruption diagnostics before testing device changes or system sleep. Record context events, clock stalls, late-step counts and the measured maximum lateness together with the output device and symptoms. Intended pauses and heavy JavaScript can create software observations. Device underruns require native diagnostics. The automated reliability test now defaults to five minutes and supports 10–3600 seconds.
+
+## Tempo estimation and master following
+
+The default reliability run is now ten minutes. Use SMALLKAN_SOAK_SECONDS=30 npm run test:reliability for a quick targeted check, or values up to 3600 for a one-hour software soak. The flow verifies a known pulse render, phase continuity, repeated source tempo boundaries, master changes, manual takeover and disposal.
+
+For listening, import authorized changing-tempo material and compare estimated points in the first 90 seconds against the audible beat. Correct missing or inaccurate points, choose a master tempo within ±25% of every segment, and enable Follow master on each deck. Listen across boundaries, loop wraps and master changes. Verify manual tempo control releases following. Record pitch artifacts and any interruptions alongside the diagnostics counters. Continuous following adjusts playback rate and changes pitch. Native and device-level validation remain required.

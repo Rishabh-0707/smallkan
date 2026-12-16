@@ -43,3 +43,5 @@ Future accounts, synchronization and asynchronous inference can use a stateless 
 Analysis workers now support request-scoped cancellation, bounded retries and cancellable backoff. The single analysis queue retains ordering during retry waits. Native analysis is terminated when its owning window navigates or the app quits.
 
 The grid module supplies common source-time/beat conversions for the UI, loop engine and sync. Manual tempo maps retain backward compatibility through optional track JSON. The diagnostics module stores bounded session observations independently of playback state and networking. Settings renders its measured counters and recent events. Device underrun reporting requires native audio support.
+
+The following planner shares the piecewise tempo map with grid rendering and loops. It produces bounded future rate points, which both AudioParam automation and cursor integration consume. Each update captures one AudioContext timestamp. The main thread only schedules work. The audio device executes rate automation independently until the look-ahead expires. Following flags and plans are transient and manual operations can release them.

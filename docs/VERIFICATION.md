@@ -26,3 +26,11 @@ Build, lint, nine Vitest tests, browser and Electron workflows, and the Web Audi
 Build and lint passed, with fourteen Vitest tests and three Python DSP tests. New unit coverage checks automatic recovery, retry bounds and delays, cancellation during backoff, queued cancellation, late-result rejection and interrupted waiting jobs. Electron checks a persistent worker failure cap, automatic recovery after restoring Python, active process cancellation, restart after cancellation and continued playback. The browser workflow passed.
 
 The two-minute real Web Audio soak passed with 120.2 seconds of audio clock time and 477/477 nonzero output checks. It ran dual looped decks with the sequencer, crossfader/EQ changes and pad triggers. The test supports 10–3600 seconds and has a bounded runtime deadline. Hardware audio dropout measurements and listening remain pending.
+
+## Dynamic grids, diagnostics and five-minute playback
+
+Strict TypeScript/Vite build, lint and 21 Vitest tests passed. Three Python DSP tests passed. Desktop integration verified editing and persisting a tempo-change map, rejecting invalid native grid updates, reloading corrected data and using diagnostics controls. Existing browser and Electron audio, recording, analysis recovery and cancellation workflows passed.
+
+The extended real Web Audio run passed with 300.1 seconds of dual-deck/sequencer audio-clock time, 1191/1191 nonzero master-output checks, zero missed sequencer deadlines and zero observed audio-clock stalls during its monitored interval. Deliberate suspension and scheduler delay before the interval triggered the expected diagnostics. A separate short run checked dynamic-grid phase sync and the final master-clock initialization.
+
+Testing used the local verification checkout because Documents uses on-demand storage. Verified source and launch assets were copied to the workspace. These observations cover software timing and output signal. Device-level underruns, perceptual artifacts and full-performance listening remain pending.

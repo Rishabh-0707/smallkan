@@ -9,6 +9,7 @@ export interface Track {
   bpm: number | null;
   key: string | null;
   firstBeat: number | null;
+  tempoChanges?: { time: number; bpm: number }[];
   art?: string;
   url?: string;
   source: "local" | "practice";

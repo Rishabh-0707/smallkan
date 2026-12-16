@@ -1,0 +1,74 @@
+export interface AudioDiagnosticEvent {
+  kind: "context" | "clock" | "scheduler";
+  at: number;
+  detail: string;
+}
+export class AudioDiagnostics {
+  contextInterruptions = 0;
+  clockStalls = 0;
+  lateSteps = 0;
+  maxLatenessMs = 0;
+  events: AudioDiagnosticEvent[] = [];
+  private previous:
+    { wall: number; audio: number; demand: boolean } | undefined;
+  private stalling = false;
+  sample(wall: number, audio: number, state: string, demand: boolean) {
+    const last = this.previous;
+    this.previous = { wall, audio, demand };
+    if (!last || !demand || !last.demand || state !== "running") {
+      this.stalling = false;
+      return;
+    }
+    const elapsed = wall - last.wall;
+    const stalled =
+      elapsed >= 250 && (audio - last.audio) * 1000 < elapsed * 0.5;
+    if (stalled && !this.stalling) {
+      this.clockStalls++;
+      this.add(
+        "clock",
+        wall,
+        "Audio clock advanced less than half of elapsed wall time",
+      );
+    }
+    this.stalling = stalled;
+  }
+  context(state: string, demand: boolean) {
+    if (demand && state !== "running" && state !== "closed") {
+      this.contextInterruptions++;
+      this.add("context", performance.now(), "Audio context entered " + state);
+    }
+    this.previous = undefined;
+  }
+  missedStep(latenessMs: number) {
+    this.lateSteps++;
+    this.maxLatenessMs = Math.max(this.maxLatenessMs, latenessMs);
+    // Count every missed deadline, retain a bounded recent event history.
+    this.add(
+      "scheduler",
+      performance.now(),
+      "Sequencer step late by " + latenessMs.toFixed(1) + " ms",
+    );
+  }
+  private add(kind: AudioDiagnosticEvent["kind"], at: number, detail: string) {
+    this.events.push({ kind, at, detail });
+    if (this.events.length > 100) this.events.shift();
+  }
+  reset() {
+    this.contextInterruptions = 0;
+    this.clockStalls = 0;
+    this.lateSteps = 0;
+    this.maxLatenessMs = 0;
+    this.events = [];
+    this.previous = undefined;
+    this.stalling = false;
+  }
+  snapshot() {
+    return {
+      contextInterruptions: this.contextInterruptions,
+      clockStalls: this.clockStalls,
+      lateSteps: this.lateSteps,
+      maxLatenessMs: this.maxLatenessMs,
+      events: [...this.events],
+    };
+  }
+}

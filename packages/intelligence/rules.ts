@@ -70,7 +70,13 @@ export function rank(
     );
 }
 export function transition(from: Track, to: Track, rate: number) {
-  if (!from.bpm || !to.bpm) return null;
+  if (
+    !from.bpm ||
+    !to.bpm ||
+    from.tempoChanges?.length ||
+    to.tempoChanges?.length
+  )
+    return null;
   const bpm = from.bpm * rate,
     ratio = bpm / to.bpm;
   if (ratio < 0.75 || ratio > 1.25) return null;

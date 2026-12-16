@@ -25,3 +25,9 @@ Sync matches a track playback rate to a playing reference deck, or the master te
 ## Observe and verify
 
 Waveform detail reads decoded channel samples and the overview summarizes peaks across channels. The white playhead follows source time. The master meter reads real time-domain samples. User-interface refresh timing does not determine audio cursor position. The recorded master can be decoded and inspected for nonzero PCM in the integration test. Perceptual quality, speaker routing, long-session stability and end-to-end latency require device tests.
+
+## Dynamic beat timing and diagnostics
+
+The grid integrates beats per second over each constant-tempo segment. Its inverse converts a beat number back to source seconds. Waveform markers use the inverse map, and loops add a requested beat count before converting their end position to seconds. Sync reads the current local tempo and aligns fractional beat positions using the same map. Tempo nodes can lie between beats. Sync remains an instantaneous operation, and continuous tempo-following or audio warping requires a later engine milestone.
+
+A 300 ms observation timer compares AudioContext time with monotonic wall time during active transport. A substantial audio-clock shortfall creates one event per stall episode. A normally advancing audio clock during a late timer wake leaves the stall counter unchanged. Context state transitions and sequencer deadlines supply additional measured events. These counters diagnose possible interruption sources. Native hardware underruns and audible dropout detection remain open. Monitoring timers and context listeners are disposed with the engine.

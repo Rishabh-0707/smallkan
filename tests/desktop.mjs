@@ -29,6 +29,7 @@ try {
   await exercise(page, exportFile);
   await recoveryChecks(desktop, page);
   await cancellationChecks(desktop, page, profile);
+  await dynamicGridChecks(page);
   console.log(
     "PASS · Electron renderer isolation, SQLite/FTS library, Python subprocess BPM/key results",
   );
@@ -180,5 +181,50 @@ async function waitForJob(page, state, minimumAttempts = 0) {
   }
   throw Error(
     "Analysis did not reach " + state + ": " + JSON.stringify(track?.job),
+  );
+}
+
+async function dynamicGridChecks(page) {
+  await page.getByTitle("Close dialog").click();
+  await page.getByTitle("Music Library", { exact: true }).click();
+  const row = page.locator("tbody tr").filter({ hasText: "Local artist" });
+  await row.getByTitle("Edit 0 metadata").click();
+  await page
+    .getByRole("button", { name: "Add tempo change", exact: true })
+    .click();
+  await page.getByLabel("Change 1 time", { exact: true }).fill("5");
+  await page.getByLabel("Change 1 BPM", { exact: true }).fill("100");
+  await page.getByRole("button", { name: "Save correction" }).click();
+  const saved = await page.evaluate(
+    async () => (await window.localMusic.list("0"))[0],
+  );
+  assert.deepEqual(saved.tempoChanges, [{ time: 5, bpm: 100 }]);
+  await assert.rejects(
+    () =>
+      page.evaluate(async () => {
+        const t = (await window.localMusic.list("0"))[0];
+        await window.localMusic.update({
+          ...t,
+          tempoChanges: [{ time: 0, bpm: 100 }],
+        });
+      }),
+    /Invalid tempo change/,
+  );
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  assert.deepEqual(
+    await page.evaluate(
+      async () => (await window.localMusic.list("0"))[0].tempoChanges,
+    ),
+    [{ time: 5, bpm: 100 }],
+  );
+  await page.getByTitle("Studio settings", { exact: true }).click();
+  await page
+    .getByRole("region", { name: "Audio interruption diagnostics" })
+    .waitFor();
+  await page.getByRole("button", { name: "Reset diagnostics" }).click();
+  await page.getByTitle("Close dialog").click();
+  console.log(
+    "PASS · dynamic tempo editor, SQLite persistence, native grid validation, reload and diagnostics controls",
   );
 }

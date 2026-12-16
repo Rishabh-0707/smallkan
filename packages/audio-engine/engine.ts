@@ -1,3 +1,5 @@
+import { AudioDiagnostics } from "./diagnostics";
+import { gridLoop, beatAt, timeAtBeat, tempoAt } from "./grid";
 import {
   clamp,
   deckIDs,
@@ -6,7 +8,7 @@ import {
 } from "../music-library/types";
 import { generate, type Pattern } from "../beat-engine/pattern";
 import { synthesize } from "../beat-engine/sampler";
-import { position, makeRegion, crossGains, type Region } from "./math";
+import { position, crossGains, type Region } from "./math";
 export type ChannelControl =
   "low" | "mid" | "high" | "filter" | "volume" | "rate" | "echo" | "reverb";
 export const bounds: Record<ChannelControl, [number, number]> = {
@@ -212,13 +214,7 @@ class Channel {
     this.pause();
     this.loop =
       beats > 0 && this.track?.bpm
-        ? makeRegion(
-            this.offset,
-            beats,
-            this.track.bpm,
-            this.buffer?.duration ?? 0,
-            this.track.firstBeat ?? 0,
-          )
+        ? gridLoop(this.track, this.offset, beats, this.buffer?.duration ?? 0)
         : null;
     if (this.loop) this.offset = this.loop.start;
     if (live) this.play();
@@ -249,6 +245,13 @@ export interface AudioEngine {
 }
 export class WebAudioEngine implements AudioEngine {
   onTransportEnd = () => {};
+  diagnostics = new AudioDiagnostics();
+  private diagnosticTimer: ReturnType<typeof setInterval>;
+  private diagnosticState = () =>
+    this.diagnostics.context(
+      this.ctx.state,
+      this.channels.A.playing || this.channels.B.playing || this.sequence,
+    );
   ctx = new AudioContext({ latencyHint: "interactive" });
   bus = this.ctx.createGain();
   master = this.ctx.createGain();
@@ -292,6 +295,17 @@ export class WebAudioEngine implements AudioEngine {
     };
     this.mix(0.5);
     this.samples = Array.from({ length: 16 }, (_, v) => synthesize(ctx, v));
+    this.ctx.addEventListener("statechange", this.diagnosticState);
+    this.diagnosticTimer = setInterval(
+      () =>
+        this.diagnostics.sample(
+          performance.now(),
+          this.ctx.currentTime,
+          this.ctx.state,
+          this.channels.A.playing || this.channels.B.playing || this.sequence,
+        ),
+      300,
+    );
   }
   async load(id: DeckID, t: Track, read: () => Promise<ArrayBuffer>) {
     const ch = this.channels[id],
@@ -312,10 +326,12 @@ export class WebAudioEngine implements AudioEngine {
         !this.channels.B.playing &&
         ch.track?.bpm
       ) {
-        this.setTempo(ch.track.bpm * ch.settings.rate);
+        this.setTempo(
+          (tempoAt(ch.track, ch.offset) ?? ch.track.bpm) * ch.settings.rate,
+        );
         this.epoch =
           this.ctx.currentTime -
-          (ch.offset - (ch.track.firstBeat ?? 0)) / ch.settings.rate;
+          (beatAt(ch.track, ch.offset) * 60) / this.tempo;
       }
       ch.play();
     }
@@ -349,29 +365,27 @@ export class WebAudioEngine implements AudioEngine {
     const ch = this.channels[id],
       ref = this.channels[id === "A" ? "B" : "A"];
     if (!ch.track?.bpm) return false;
-    const bpm =
-        ref.playing && ref.track?.bpm
-          ? ref.track.bpm * ref.settings.rate
-          : this.tempo,
-      rate = bpm / ch.track.bpm;
-    if (rate < 0.75 || rate > 1.25) return false;
-    ch.set("rate", rate);
-    this.setTempo(bpm);
+    const referenceBpm =
+      ref.playing && ref.track ? tempoAt(ref.track, ref.at) : null;
+    const bpm = referenceBpm ? referenceBpm * ref.settings.rate : this.tempo;
+    let pos = ch.at;
     if (
       ch.track.firstBeat !== null &&
       ref.playing &&
       ref.track?.bpm &&
       ref.track.firstBeat !== null
     ) {
-      const beat = 60 / ch.track.bpm,
-        phase = ((ref.at - ref.track.firstBeat) * ref.track.bpm) / 60;
-      const pos =
-        ch.track.firstBeat +
-        (Math.floor((ch.at - ch.track.firstBeat) / beat) +
-          (((phase % 1) + 1) % 1)) *
-          beat;
-      ch.seek(pos);
+      const phase = beatAt(ref.track, ref.at);
+      pos = timeAtBeat(
+        ch.track,
+        Math.floor(beatAt(ch.track, ch.at)) + (((phase % 1) + 1) % 1),
+      );
     }
+    const rate = bpm / (tempoAt(ch.track, pos) ?? ch.track.bpm);
+    if (rate < 0.75 || rate > 1.25) return false;
+    ch.set("rate", rate);
+    this.setTempo(bpm);
+    ch.seek(pos);
     return true;
   }
   hit(v: number, when: number, level: number) {
@@ -405,6 +419,10 @@ export class WebAudioEngine implements AudioEngine {
     this.nextTime = this.epoch + this.nextStep * tick;
     const pump = () => {
       while (this.nextTime < this.ctx.currentTime + 0.095) {
+        if (this.nextTime < this.ctx.currentTime - 0.004)
+          this.diagnostics.missedStep(
+            (this.ctx.currentTime - this.nextTime) * 1000,
+          );
         if (this.nextTime >= this.ctx.currentTime - 0.004) {
           const step = ((this.nextStep % 16) + 16) % 16;
           this.pattern.rows.forEach((row, v) => {
@@ -467,6 +485,8 @@ export class WebAudioEngine implements AudioEngine {
     return this.record !== null;
   }
   async dispose() {
+    clearInterval(this.diagnosticTimer);
+    this.ctx.removeEventListener("statechange", this.diagnosticState);
     this.stopSequence();
     this.record?.stop();
     deckIDs.forEach((id) => this.channels[id].pause());

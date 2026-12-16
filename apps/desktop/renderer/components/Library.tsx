@@ -192,7 +192,12 @@ export function Library({ full = false }: { full?: boolean }) {
                   </div>
                 </td>
                 {full && <td>{t.genre}</td>}
-                <td className="mono" title={t.status}>
+                <td
+                  className="mono"
+                  title={[t.status, t.job?.state, t.job?.error]
+                    .filter(Boolean)
+                    .join(" · ")}
+                >
                   {t.bpm?.toFixed(0) ?? "—"}
                 </td>
                 <td>

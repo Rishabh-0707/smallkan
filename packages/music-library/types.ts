@@ -14,6 +14,11 @@ export interface Track {
   source: "local" | "practice";
   status:
     "Score" | "Pending" | "Running" | "Estimated" | "Manual" | "Unavailable";
+  job?: {
+    state: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+    attempts: number;
+    error?: string;
+  };
   confidence?: number;
   analysisVersion?: string;
 }

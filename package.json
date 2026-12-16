@@ -17,7 +17,8 @@
     "test:desktop": "node tests/desktop.mjs",
     "lint": "eslint .",
     "format": "prettier --write apps packages tests *.json *.ts *.js",
-    "test:analysis": "python -m pytest -q services/music-analysis"
+    "test:analysis": "python -m pytest -q services/music-analysis",
+    "test:reliability": "node tests/reliability.mjs"
   },
   "dependencies": {
     "lucide-react": "0.468.0",

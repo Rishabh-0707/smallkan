@@ -11,6 +11,7 @@ import {
   audio,
   command,
   correct,
+  retryTrack,
   lessons,
   message,
   notify,
@@ -210,13 +211,19 @@ function Edit() {
   const t = state().edit!;
   const [bpm, setBpm] = useState(t.bpm?.toString() ?? ""),
     [key, setKey] = useState(t.key ?? ""),
-    [err, setErr] = useState("");
+    [err, setErr] = useState(""),
+    [firstBeat, setFirstBeat] = useState(t.firstBeat?.toString() ?? "");
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
         try {
-          await correct(t, +bpm, key || null);
+          await correct(
+            t,
+            +bpm,
+            key || null,
+            firstBeat === "" ? null : +firstBeat,
+          );
           patch({ dialog: null });
           notify("Track metadata saved");
         } catch (e) {
@@ -255,6 +262,55 @@ function Edit() {
           )}
         </select>
       </label>
+      <label>
+        First downbeat in seconds
+        <input
+          aria-label="First downbeat in seconds"
+          type="number"
+          min="0"
+          max={t.duration - 0.001}
+          step=".001"
+          value={firstBeat}
+          onChange={(e) => setFirstBeat(e.target.value)}
+        />
+      </label>
+      <small>
+        Place bar one on a strong beat. The grid repeats every four beats from
+        this point.
+      </small>
+      <button
+        type="button"
+        disabled={
+          !Object.values(audio.channels).some((c) => c.track?.id === t.id)
+        }
+        onClick={() => {
+          const ch = Object.values(audio.channels).find(
+            (c) => c.track?.id === t.id,
+          );
+          if (ch) setFirstBeat(ch.at.toFixed(3));
+        }}
+      >
+        Use deck playhead as downbeat
+      </button>
+      {t.source === "local" && (
+        <>
+          <p>
+            {state().tracks.find((row) => row.id === t.id)?.job?.state ??
+              "Analysis available"}{" "}
+            · {state().tracks.find((row) => row.id === t.id)?.job?.error ?? ""}
+          </p>
+          <button
+            type="button"
+            disabled={
+              state().tracks.find((row) => row.id === t.id)?.job?.state ===
+              "RUNNING"
+            }
+            onClick={() => void retryTrack(t)}
+          >
+            Retry analysis
+          </button>
+        </>
+      )}
       <p>{err}</p>
       <button className="primary">Save correction</button>
     </form>

@@ -14,4 +14,4 @@ The master specification and feature matrix retain the full set of requested fea
 | E · Personalization | Optional accounts, consent-based feedback, trained models, synchronization and cloud jobs | Rights review, local-first outbox, authentication, budget and operational approval |
 | F · Performance ecosystem | Multitrack and retrospective capture, replay, visuals, lighting, requests, collaboration and authorized providers | Routing and event history, device tests, permission checks and per-provider licensing |
 
-The next milestone is completing the analysis and reliability release gate. Add track-specific beatgrid editing and job retry, then benchmark imports and repeated transitions during playback on the founder's target laptop. Improve unrelated future modules only after the first-mix workflow is repeatable.
+Track-specific constant-tempo beatgrid editing, explicit job retry and automated transport stress tests are complete. The next release gate is benchmarking imports and repeated transitions during sustained playback on the founder's target laptop. Improve unrelated future modules only after the first-mix workflow is repeatable.

@@ -16,3 +16,7 @@ The integration workflows complete all eleven guided lesson predicates, exercise
 A temporary local checkout with the same source and lockfile was used because Documents on-demand storage stalled dependency reads. The verified source and build were copied back to the workspace.
 
 Human listening, actual device latency, long-session stability and Windows/Linux execution remain pending. Follow DEVELOPMENT_GUIDE.md for listening checks.
+
+## Beatgrid and analysis recovery milestone
+
+Build, lint, nine Vitest tests, browser and Electron workflows, and the Web Audio reliability flow passed for this milestone. Electron additionally checks persisted downbeat edits, an intentionally missing analysis executable, successful retry, manual correction preservation, interrupted-job recovery and playback afterward. The stress flow checks sixty transport cycles, a wrapped loop, latest-load ownership, failed decode preservation, sixteen sample triggers, sequencer stop and context disposal. Device listening and extended performance soak tests remain pending.

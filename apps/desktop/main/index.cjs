@@ -47,7 +47,31 @@ function safeTrack(t) {
     throw Error("Invalid BPM");
   if (t.key !== null && !/^[A-G](#|b)? (major|minor)$/.test(t.key))
     throw Error("Invalid key");
+  if (
+    t.firstBeat !== null &&
+    (!Number.isFinite(t.firstBeat) ||
+      t.firstBeat < 0 ||
+      t.firstBeat >= t.duration)
+  )
+    throw Error("Invalid beatgrid origin");
+  if (
+    t.job &&
+    (!["PENDING", "RUNNING", "COMPLETED", "FAILED"].includes(t.job.state) ||
+      !Number.isInteger(t.job.attempts) ||
+      t.job.attempts < 0)
+  )
+    throw Error("Invalid analysis job");
   return {
+    job: t.job
+      ? {
+          state: t.job.state,
+          attempts: t.job.attempts,
+          error:
+            typeof t.job.error === "string"
+              ? t.job.error.slice(0, 256)
+              : undefined,
+        }
+      : undefined,
     id: t.id,
     title: t.title,
     artist: t.artist,

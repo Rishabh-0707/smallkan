@@ -5,9 +5,10 @@ import {
 } from "../../../packages/audio-engine/engine";
 import {
   bytesFor,
-  localTracks,
+  recoverAnalysisJobs,
+  retryAnalysis,
   importFile,
-  updateTrack,
+  mutateTrack,
 } from "../../../packages/music-library/library";
 import {
   deckIDs,
@@ -184,14 +185,25 @@ function upsert(t: Track) {
     if (audio.channels[id].track?.id === t.id) audio.channels[id].track = t;
   refresh();
 }
-export async function correct(t: Track, bpm: number, key: string | null) {
+export async function correct(
+  t: Track,
+  bpm: number,
+  key: string | null,
+  firstBeat: number | null = t.firstBeat,
+) {
+  if (
+    firstBeat !== null &&
+    (!Number.isFinite(firstBeat) || firstBeat < 0 || firstBeat >= t.duration)
+  )
+    throw Error("First beat must be inside the track");
+  t = state().tracks.find((row) => row.id === t.id) ?? t;
   if (!(bpm >= 30 && bpm <= 300)) throw Error("BPM must be between 30 and 300");
-  const edited: Track = {
+  let edited: Track = {
     ...t,
     bpm,
     key,
     status: "Manual",
-    firstBeat: t.bpm === bpm ? t.firstBeat : null,
+    firstBeat,
   };
   if (t.source === "practice")
     save("correction." + t.id, {
@@ -200,7 +212,14 @@ export async function correct(t: Track, bpm: number, key: string | null) {
       status: "Manual",
       firstBeat: edited.firstBeat,
     });
-  else await updateTrack(edited);
+  else
+    edited = await mutateTrack(t.id, (current) => ({
+      ...current,
+      bpm,
+      key,
+      status: "Manual",
+      firstBeat,
+    }));
   upsert(edited);
 }
 export async function loadDeck(id: DeckID, t: Track, remember = true) {
@@ -230,12 +249,7 @@ export async function boot() {
     }));
     let local: Track[] = [];
     try {
-      local = await localTracks();
-      for (const t of local)
-        if (t.status === "Running") {
-          t.status = "Unavailable";
-          await updateTrack(t);
-        }
+      local = await recoverAnalysisJobs();
     } catch (e) {
       notify(message(e));
     }
@@ -436,4 +450,12 @@ export function restorePattern() {
     setPattern(p);
     notify("Saved pattern loaded");
   } else notify("Save a pattern first");
+}
+
+export async function retryTrack(t: Track) {
+  try {
+    await retryAnalysis(t, audio.ctx, upsert);
+  } catch (e) {
+    notify(message(e));
+  }
 }

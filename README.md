@@ -93,6 +93,7 @@ python -m pytest -q services/music-analysis
 npm exec -- playwright install chromium
 npm run test:ui
 npm run test:desktop
+npm run test:reliability
 ```
 
 The integration flows exercise deck transport, mode changes, cue and loop controls, keyboard focus handling, saved patterns, sample scheduling, real audio import, duplicate detection, session recovery and lesson progression. They decode a master recording and check its PCM peak. The Python tests compare estimates with all six original scores and check missing-data behavior. Manual device and listening checks are described in docs/DEVELOPMENT_GUIDE.md.
@@ -101,7 +102,7 @@ The integration flows exercise deck transport, mode changes, cue and loop contro
 
 The draft uses whole-track decoding, projected constant-tempo grids and playback-rate pitch changes. Limit imports to 100 MiB and twenty minutes per track. Filename and embedded tag fallback apply when metadata is incomplete. Inference on a short excerpt can miss a later tempo or key change. Automatic suggestions use deterministic local rules. The recording remains in memory until export. Long recording sessions, large-library performance, headphone cue routing, hardware latency, signed packaging and cross-platform distribution require further work.
 
-The next milestone is grid correction, recoverable analysis jobs and sustained-playback profiling on real hardware. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
+The next milestone is sustained-playback profiling on real hardware, automatic job cancellation and dynamic beatgrids. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
 
 - [Master product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Feature matrix](docs/FEATURE_MATRIX.md)
@@ -116,3 +117,11 @@ The next milestone is grid correction, recoverable analysis jobs and sustained-p
 ## License
 
 Project source, original practice arrangements and synthesized assets are available under the MIT license. Third-party dependencies retain their respective licenses.
+
+## Beatgrid and analysis recovery
+
+Open a track row menu to edit BPM, key and the first downbeat in source seconds. For a loaded track, seek to its first strong beat and choose Use deck playhead as downbeat, then save. Downbeats repeat every four beats. Changes persist for local and practice tracks and feed waveform markers, newly created loops and synchronization. Existing active loops retain their chosen region. This editor handles a constant-tempo 4/4 grid.
+
+The same dialog shows analysis state and offers Retry analysis. Jobs run serially and persist pending/running/completed/failed states, attempt counts and bounded error details. On reopening, interrupted jobs become failed and can be retried. Missing Python or unsupported analysis leaves manual playback available. Retrying preserves manually corrected BPM, key and grid origin. Cancellation and automatic retry backoff remain planned.
+
+The reliability test executes sixty seek/rate/pause cycles, checks the audio clock and loop wrapping, verifies competing loads and invalid-decode preservation, and disposes sample, sequencer and context resources. Human listening and long-duration device testing remain required.

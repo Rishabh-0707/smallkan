@@ -77,6 +77,21 @@ export async function updateTrack(t: Track) {
     else await store(t);
   }
 }
+let metadataQueue: Promise<unknown> = Promise.resolve();
+export function mutateTrack(
+  id: string,
+  change: (current: Track) => Track,
+): Promise<Track> {
+  const task = metadataQueue.then(async () => {
+    const current = (await localTracks()).find((t) => t.id === id);
+    if (!current) throw Error("Track is missing");
+    const next = change(current);
+    await updateTrack(next);
+    return next;
+  });
+  metadataQueue = task.catch(() => {});
+  return task;
+}
 export async function importFile(
   file: File,
   ctx: AudioContext,
@@ -116,47 +131,117 @@ export async function importFile(
   if (window.localMusic) await window.localMusic.put(t, new Uint8Array(bytes));
   else await store(t, file);
   publish(t);
-  let result: Partial<Track> = { status: "Unavailable" };
-  try {
-    const offline = new OfflineAudioContext(
+  await retryAnalysis(t, ctx, publish, buffer);
+  return "Added " + t.title;
+}
+let analysisQueue: Promise<void> = Promise.resolve();
+const queued = new Set<string>();
+export function retryAnalysis(
+  track: Track,
+  ctx: AudioContext,
+  publish: (t: Track) => void,
+  decoded?: AudioBuffer,
+): Promise<void> {
+  if (queued.has(track.id)) return Promise.resolve();
+  queued.add(track.id);
+  const pending = mutateTrack(track.id, (current) => ({
+    ...current,
+    job: { state: "PENDING", attempts: current.job?.attempts ?? 0 },
+  })).then(publish);
+  const execute = async () => {
+    await pending;
+    let current = (await localTracks()).find((t) => t.id === track.id);
+    if (!current) throw Error("Track is missing");
+    current = await mutateTrack(track.id, (latest) => ({
+      ...latest,
+      job: { state: "RUNNING", attempts: (latest.job?.attempts ?? 0) + 1 },
+    }));
+    publish(current);
+    try {
+      const buffer =
+        decoded ?? (await ctx.decodeAudioData(await bytesFor(current)));
+      const offline = new OfflineAudioContext(
         1,
         Math.max(1, Math.floor(Math.min(90, buffer.duration) * 11025)),
         11025,
-      ),
-      src = offline.createBufferSource();
-    src.buffer = buffer;
-    src.connect(offline.destination);
-    src.start();
-    const pcm = (await offline.startRendering()).getChannelData(0).slice();
-    const analysis = window.localMusic
-      ? await window.localMusic.analyze(new Uint8Array(pcm.buffer))
-      : await estimateInWorker(pcm);
-    result = {
-      ...analysis,
-      status: analysis.bpm || analysis.key ? "Estimated" : "Unavailable",
-    };
-  } catch {
-    /* Mixing remains available with manual metadata. */
-  }
-  const current = (await localTracks()).find((row) => row.id === id);
-  if (current?.status !== "Manual") {
-    const done = { ...t, ...result };
-    await updateTrack(done);
-    publish(done);
-  }
-  return "Added " + t.title;
+      );
+      const source = offline.createBufferSource();
+      source.buffer = buffer;
+      source.connect(offline.destination);
+      source.start();
+      const pcm = (await offline.startRendering()).getChannelData(0).slice();
+      const analysis = window.localMusic
+        ? await window.localMusic.analyze(new Uint8Array(pcm.buffer))
+        : await estimateInWorker(pcm);
+      const done = await mutateTrack(track.id, (latest) => ({
+        ...latest,
+        ...(latest.status === "Manual" ? {} : analysis),
+        status:
+          latest.status === "Manual"
+            ? "Manual"
+            : analysis.bpm || analysis.key
+              ? "Estimated"
+              : "Unavailable",
+        job: { state: "COMPLETED", attempts: current!.job!.attempts },
+      }));
+      publish(done);
+    } catch (error) {
+      const failed = await mutateTrack(track.id, (latest) => ({
+        ...latest,
+        status: latest.status === "Running" ? "Unavailable" : latest.status,
+        job: {
+          state: "FAILED",
+          attempts: current!.job!.attempts,
+          error: (error instanceof Error ? error.message : String(error)).slice(
+            0,
+            256,
+          ),
+        },
+      }));
+      publish(failed);
+    }
+  };
+  const run = analysisQueue.then(execute);
+  analysisQueue = run.catch(() => {});
+  return run.finally(() => queued.delete(track.id));
 }
+export async function recoverAnalysisJobs() {
+  const tracks = await localTracks();
+  for (const t of tracks) {
+    if (
+      t.status === "Running" ||
+      t.job?.state === "RUNNING" ||
+      t.job?.state === "PENDING"
+    ) {
+      t.status = t.status === "Running" ? "Unavailable" : t.status;
+      t.job = {
+        state: "FAILED",
+        attempts: t.job?.attempts ?? 0,
+        error: "Analysis interrupted. Retry to resume.",
+      };
+      await updateTrack(t);
+    }
+  }
+  return tracks;
+}
+
 function estimateInWorker(pcm: Float32Array<ArrayBuffer>) {
   return new Promise<Analysis>((resolve, reject) => {
     const worker = new Worker(
       new URL("./estimate.worker.ts", import.meta.url),
       { type: "module" },
     );
+    const timeout = setTimeout(() => {
+      worker.terminate();
+      reject(Error("Analysis timed out. Retry the job."));
+    }, 45000);
     worker.onmessage = (e) => {
+      clearTimeout(timeout);
       worker.terminate();
       resolve(e.data);
     };
     worker.onerror = (e) => {
+      clearTimeout(timeout);
       worker.terminate();
       reject(Error(e.message));
     };

@@ -19,3 +19,5 @@ Track-specific constant-tempo beatgrid editing, explicit job retry, cancellation
 Manual dynamic tempo maps and software interruption diagnostics now cover the next local reliability step. Remaining work includes automatic tempo-change detection, continuous tempo-following and warping, native device underrun reporting, and device-level full-set listening and soak tests. Fixed-tempo approved blends remain available.
 
 This milestone adds bounded automatic tempo-change estimates and continuous following of master BPM. Remaining timing work includes general music validation, smooth tempo ramps, live-onset phase correction, leader-deck following, pitch-preserving key lock and native scheduling. Long UI stalls and target-device listening remain release gates.
+
+This milestone adds local pitch-preserving key lock and a complex-rhythm analysis fallback. Remaining audio quality work includes latency compensation, transient/stereo listening evaluation, broader rhythm validation, native device underruns and full-performance hardware tests. Existing source-time playheads remain uncompensated for key-lock latency.

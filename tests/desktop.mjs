@@ -31,6 +31,7 @@ try {
   await cancellationChecks(desktop, page, profile);
   await dynamicGridChecks(page);
   await detectionChecks(page, profile);
+  await keyLockChecks(page);
   console.log(
     "PASS · Electron renderer isolation, SQLite/FTS library, Python subprocess BPM/key results",
   );
@@ -306,5 +307,34 @@ async function detectionChecks(page, profile) {
   assert(track.analyzedSeconds >= 35.9);
   console.log(
     "PASS · real changing-tempo WAV import, Python detection, estimated map persistence and analysis coverage",
+  );
+}
+
+async function keyLockChecks(page) {
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await page.getByLabel("Experience level").selectOption("Intermediate");
+  await page.getByLabel("Key lock Deck A", { exact: true }).click();
+  const until = Date.now() + 15000;
+  while (
+    (await page
+      .getByLabel("Key lock Deck A", { exact: true })
+      .getAttribute("aria-pressed")) !== "true"
+  ) {
+    if (Date.now() > until)
+      throw Error("Key-lock worklet failed to initialize in Electron");
+    await page.waitForTimeout(100);
+  }
+  await page.getByLabel("Play Deck A", { exact: true }).click();
+  await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
+  await page.getByLabel("Tempo Deck A", { exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 8; i++) {
+    await page.getByLabel("Pause Deck A", { exact: true }).click();
+    await page.getByLabel("Play Deck A", { exact: true }).click();
+  }
+  await page.getByLabel("Key lock Deck A", { exact: true }).click();
+  await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
+  console.log(
+    "PASS · Electron key-lock worklet registration, controls, rate changes, repeated pause/resume and manual bypass",
   );
 }

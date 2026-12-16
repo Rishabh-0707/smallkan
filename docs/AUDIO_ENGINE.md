@@ -39,3 +39,11 @@ Each following deck schedules source playback rate as masterBPM/localSourceBPM. 
 The authoritative cursor selects the latest scheduled rate segment at one captured AudioContext timestamp and integrates elapsed source seconds from that segment. The same timestamp anchors new automation, avoiding cumulative error from separate clock reads. A single AudioBufferSource continues through tempo transitions. Manual rate changes cancel future automation while preserving current source position.
 
 Changing master tempo preserves the master beat position and updates follower plans. Enabling following aligns fractional beat phase. Changing a map outside the ±25% range releases following. Deadline misses are recorded. Stalls longer than the look-ahead can still cause drift and need re-syncing. This Web Audio implementation changes pitch with rate and requires native benchmarking and listening before professional performance claims.
+
+## Key-lock audio path
+
+When enabled, the deck source feeds a local AudioWorklet using the SoundTouchJS WSOLA/pitch pipeline, then enters the existing channel trim, EQ, filters and effects. The processor mirrors the source playbackRate and applies reciprocal pitch compensation. Source cursor timing remains governed by the existing rate plan. The processor adds buffering latency, which is currently uncompensated.
+
+A silent zero-valued input drains remaining output after natural source completion. Commanded pause/seek disposes the old processor and resets its buffers. The adapter acknowledges a dispose message and returns false from processing so obsolete processors can terminate. Engine shutdown drains pending disposals. Processor failure restores direct playback at the current source position.
+
+Fixed windows reduce rate-change buffering variation but do not eliminate short blocks. Startup and rate-change short-block counts are exposed as DSP supply observations. Native device underruns, physical cue latency and perceptual quality need separate measurements.

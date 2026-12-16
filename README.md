@@ -94,6 +94,7 @@ npm exec -- playwright install chromium
 npm run test:ui
 npm run test:desktop
 npm run test:reliability
+npm run test:key-lock
 ```
 
 The integration flows exercise deck transport, mode changes, cue and loop controls, keyboard focus handling, saved patterns, sample scheduling, real audio import, duplicate detection, session recovery and lesson progression. They decode a master recording and check its PCM peak. The Python tests compare estimates with all six original scores and check missing-data behavior. Manual device and listening checks are described in docs/DEVELOPMENT_GUIDE.md.
@@ -132,10 +133,11 @@ Open a local track's metadata dialog and choose Cancel analysis while its job is
 
 Automatic retries apply to worker failures and timeouts. The serial queue stays bounded to one active analysis, including its retry waits. Attempt counts are cumulative across explicit runs. A completed silent or ambiguous analysis stays completed with unknown fields. Restart recovery requires an explicit Retry action.
 
-The reliability command now defaults to a ten-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
+The reliability command now defaults to a fifteen-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
 
 ```sh
 SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
+npm run test:key-lock
 ```
 
 The verified two-minute run produced nonzero output on 477 of 477 checks. These checks cover software signal and transport continuity. Hardware latency, audible artifacts and a full performance-length set still require device tests.
@@ -152,7 +154,7 @@ Open Studio settings for Audio interruption diagnostics. The session counters re
 
 These software observations identify potential interruption causes. Device-level underrun counters and perceptual dropout evaluation require native integration and listening tests. Intentional suspension and deliberately blocked JavaScript can produce diagnostic events.
 
-The default reliability run is now ten minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
+The default reliability run is now fifteen minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
 
 The verified five-minute run completed 300.1 seconds with 1191/1191 nonzero output checks, zero late sequencer steps and zero observed audio-clock stalls during the monitored interval.
 
@@ -171,3 +173,25 @@ Following uses a bounded 750 ms look-ahead, refreshed on a 24 ms timer. Position
 The reliability test now defaults to ten minutes, checking source beat phase through tempo changes and loop wraps, periodically changing master BPM, measuring master output and checking cleanup. It also renders a known variable-tempo pulse train offline and checks the output against evenly spaced master beats.
 
 The ten-minute continuous-following regression passed for 600.1 seconds with 2344/2344 nonzero output checks, no beat-phase failures and zero sequencer, clock-stall or follower-deadline events during the monitored run. Device listening remains pending.
+
+## Pitch-preserving key lock
+
+Expanded deck controls now include Key lock. Enable it to preserve source pitch while manual tempo or Follow master changes playback rate. A local AudioWorklet runs SoundTouch WSOLA processing before channel EQ and effects. New playback sources mirror their rate automation into the processor. Pause, seek and toggling rebuild the processor to clear buffered audio, and ended tracks allow a bounded tail. Key-lock flags are session-only.
+
+This implementation uses fixed 80 ms sequence, 20 ms seek and 8 ms overlap windows. Reference stereo renders at 48 kHz and 0.8×/1.2× speed preserve 440/660 Hz within the test's 0.5% tolerance. Measured first audible output was about 101–107 ms after source start. The playhead tracks source time, and this processing latency is not compensated against unlocked decks or pads. Toggling, seeking and restarting can create a warm-up gap. Transient softness, stereo detail and real-world sound quality require listening tests.
+
+Processor buffer short-block counters are shown in settings and include startup and rate-change buffering. They report DSP buffer supply. Device underrun reporting requires native integration. A processor-error event releases key lock and restores direct playback at the current source position, with a visible explanation. Manual bypass remains available.
+
+Run npm ci after updating to install the pinned @soundtouchjs/worklet-base 2.1.1 dependency. The project remains MIT-licensed, and the SoundTouchJS dependency components retain MPL-2.0. License text, copyright and exact source references ship in public/licenses and the built application.
+
+## Complex-rhythm tempo estimation
+
+Python estimator spectral-grid-py/3 retains the precise regular-pulse detector and adds an eight-second multi-lag periodicity pass for missing and syncopated pulses. Low-band timing remains dominant, with a small wide-band contribution from snares and hats. Stable window runs propose tempo changes, and a local beat-phase coherence split refines their positions.
+
+New fixtures combine swung hats, missing kicks, snares and syncopated ghost notes. Tests require known change times within one second and tempos within 2 BPM. Constant complex rhythms must keep an empty change map. These are synthetic regression tolerances, and broader music accuracy remains unverified. Analysis still covers the first 90 seconds, bounds estimates to 65–185 BPM, suppresses octave ambiguities and preserves manual corrections. Review estimated maps before performing.
+
+The reliability command now runs fifteen minutes by default with both key locks and master following active. It checks measured output, source beat phase, loop boundaries, master changes, processor buffering and cleanup. Short-block supply is bounded in the test and its actual counts are reported.
+
+Pitch-preservation renders also pass at the 0.75× and 1.25× rate endpoints. Processor supply counters describe the lifetime of the current worklet and restart when that processor is recreated.
+
+The fifteen-minute key-lock/following run passed for 900.2 seconds with 3572/3572 nonzero output checks and zero sequencer, clock-stall or follower-deadline events. The processors reported 2 and 116 short blocks across 337500 processed blocks per deck after the warm-up baseline. These supply shortages remain recorded for listening evaluation. First audible output in the reference pitch renders was 98.7–106.7 ms, depending on rate.

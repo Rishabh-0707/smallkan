@@ -9,3 +9,9 @@ Original arrangements, cover prints and synthesized drum voices were generated b
 Dependency notices ship with installed packages. Electron, React, Zustand, Vite, Vitest and music-metadata use MIT licensing, TypeScript and Playwright use Apache-2.0, and Lucide uses the ISC license with upstream icon notices. NumPy and SciPy include BSD-family and bundled third-party notices. Preserve all applicable licenses, Chromium notices and codec notices when distributing a packaged release. Revisit versions and audit dependencies before signing installers. No cloud infrastructure is provisioned.
 
 Desktop hardening guidance is available in the [Electron security guide](https://www.electronjs.org/docs/latest/tutorial/security).
+
+## SoundTouchJS dependency notices
+
+Key lock uses @soundtouchjs/worklet-base, @soundtouchjs/core and @soundtouchjs/interpolation-strategy-lanczos 2.1.1 under MPL-2.0. Their unmodified modules are bundled locally, without remote runtime downloads. The smallkan adapter and other project code retain MIT licensing. Full license text and notices are in public/licenses and copied into production builds.
+
+Corresponding source is available at upstream release v2.1.1, commit d9e39a7ddcf74c7a145bbba45856f30068c82b79. Retain these notices and source-access references with distribution. The processor URL remains same-origin under the existing CSP and Electron protocol.

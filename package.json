@@ -18,9 +18,11 @@
     "lint": "eslint .",
     "format": "prettier --write apps packages tests *.json *.ts *.js",
     "test:analysis": "python -m pytest -q services/music-analysis",
-    "test:reliability": "node tests/reliability.mjs"
+    "test:reliability": "node tests/reliability.mjs",
+    "test:key-lock": "node tests/key-lock.mjs"
   },
   "dependencies": {
+    "@soundtouchjs/worklet-base": "2.1.1",
     "lucide-react": "0.468.0",
     "music-metadata": "^11.0.0",
     "react": "19.3.1",

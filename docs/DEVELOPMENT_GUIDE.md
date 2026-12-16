@@ -32,3 +32,9 @@ Open interruption diagnostics before testing device changes or system sleep. Rec
 The default reliability run is now ten minutes. Use SMALLKAN_SOAK_SECONDS=30 npm run test:reliability for a quick targeted check, or values up to 3600 for a one-hour software soak. The flow verifies a known pulse render, phase continuity, repeated source tempo boundaries, master changes, manual takeover and disposal.
 
 For listening, import authorized changing-tempo material and compare estimated points in the first 90 seconds against the audible beat. Correct missing or inaccurate points, choose a master tempo within ±25% of every segment, and enable Follow master on each deck. Listen across boundaries, loop wraps and master changes. Verify manual tempo control releases following. Record pitch artifacts and any interruptions alongside the diagnostics counters. Continuous following adjusts playback rate and changes pitch. Native and device-level validation remain required.
+
+## Key-lock listening and complex-rhythm regression
+
+Run npm run test:key-lock for offline stereo pitch and steady-state signal checks. The reliability command now defaults to fifteen minutes with two key locks, master following and sequencing. Use SMALLKAN_SOAK_SECONDS=30 npm run test:reliability for a shorter targeted run. The full report includes processor short-block counts as well as sampled master output and timing counters.
+
+Listen to authorized music with vocals, sustained chords, sharp percussion and stereo detail at 0.75× through 1.25× rates. Compare locked and unlocked paths, test cue timing and loop seams, and record any warm-up gaps or transient smearing. The current key-lock path adds uncompensated processing latency, so mixed locked/unlocked decks and pads need listening evaluation. Compare estimated tempo changes on complex rhythms with manually verified beats before relying on following.

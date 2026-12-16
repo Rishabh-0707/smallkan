@@ -616,6 +616,21 @@ function AudioDiagnosticsPanel() {
         {data.clockStalls} · Late sequencer steps {data.lateSteps} · Follower
         deadlines {data.followDeadlines}
       </p>
+      <p>
+        {(["A", "B"] as const).map((id) => {
+          const metrics = audio.channels[id].keyLockMetrics;
+          return (
+            <span key={id}>
+              Deck {id} key-lock short blocks {metrics?.shortBlocks ?? "—"}{" "}
+            </span>
+          );
+        })}
+      </p>
+      <small>
+        Processor short blocks include startup and parameter-change buffering.
+        They describe DSP buffer supply. Device underruns require native audio
+        diagnostics.
+      </small>
       <small>
         Largest missed step deadline {data.maxLatenessMs.toFixed(1)} ms. Context
         and timing observations can identify potential interruptions. Device

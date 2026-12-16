@@ -23,3 +23,5 @@ Track JSON optionally contains tempoChanges, an ordered array of at most 64 sour
 ## Estimated map provenance
 
 Version 2 analysis optionally supplies tempoChanges and analyzedSeconds. The desktop validates and persists these with the existing track JSON. Legacy records stay usable and can be explicitly reanalyzed. Manual status preserves all corrected musical fields during background completion. Follow-master flags and scheduled automation remain transient engine state and reopen disabled.
+
+Estimator provenance advances to spectral-grid-py/3 for complex-rhythm fallback. Existing cached results remain readable and can be explicitly retried. Key-lock flags, worklet buffers and short-block counters are transient. No database migration is needed.

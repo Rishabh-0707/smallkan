@@ -19,3 +19,7 @@ Job state now also supports RETRY_WAIT and CANCELLED. RETRY_WAIT stores nextRetr
 ## Dynamic tempo maps
 
 Track JSON optionally contains tempoChanges, an ordered array of at most 64 source-time/BPM points. BPM is bounded to 30–300, and times must increase strictly after firstBeat (zero when unknown) and before duration. The main process validates every local-track update. Base BPM and firstBeat supply the original grid before the first change. Beat count integrates each segment without resetting phase. Missing arrays preserve existing constant-grid behavior. Manual maps and metadata are committed together and retained by analysis retry.
+
+## Estimated map provenance
+
+Version 2 analysis optionally supplies tempoChanges and analyzedSeconds. The desktop validates and persists these with the existing track JSON. Legacy records stay usable and can be explicitly reanalyzed. Manual status preserves all corrected musical fields during background completion. Follow-master flags and scheduled automation remain transient engine state and reopen disabled.

@@ -148,6 +148,7 @@ export const state = useStudio.getState,
   patch = useStudio.setState;
 export const refresh = () => patch((s) => ({ rev: s.rev + 1 }));
 audio.onTransportEnd = refresh;
+audio.onFollowError = notify;
 let flash: ReturnType<typeof setTimeout>,
   padTimer: ReturnType<typeof setTimeout>,
   fade: ReturnType<typeof setInterval> | undefined;
@@ -320,7 +321,7 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 type Command =
-  | { type: "play" | "sync" | "cue"; id: DeckID }
+  | { type: "play" | "sync" | "cue" | "follow"; id: DeckID }
   | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm" | "pad"; value: number }
@@ -343,6 +344,11 @@ export async function command(c: Command) {
         cancelFade();
         audio.channels[c.id].pause();
         audio.seek(c.id, audio.channels[c.id].cues[0] ?? 0);
+        break;
+      case "follow":
+        cancelFade();
+        if (!audio.follow(c.id, audio.channels[c.id].followBpm === null))
+          notify("Set master BPM within ±25% of every track tempo segment.");
         break;
       case "sync":
         cancelFade();

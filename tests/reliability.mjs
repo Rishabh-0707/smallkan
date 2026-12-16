@@ -4,7 +4,7 @@ import { createServer } from "vite";
 const server = await createServer({
   server: { port: 0, host: "127.0.0.1", watch: null, hmr: false },
 });
-const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 300);
+const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 600);
 if (!Number.isFinite(soakSeconds) || soakSeconds < 10 || soakSeconds > 3600)
   throw Error("SMALLKAN_SOAK_SECONDS must be 10–3600");
 let browser;
@@ -117,6 +117,39 @@ try {
       if (engine.diagnostics.lateSteps < 1)
         throw Error("Missed sequencer deadline was not diagnosed");
       engine.diagnostics.reset();
+      engine.setTempo(120);
+      if (!engine.follow("A", true) || !engine.follow("B", true))
+        throw Error("Continuous following was rejected");
+      // Render a known changing-tempo pulse train through the same rate planner.
+      const { followPlan } = await import("/packages/audio-engine/follow.ts");
+      const offline = new OfflineAudioContext(1, 48000 * 5, 48000);
+      const pulse = offline.createBuffer(1, 48000 * 6, 48000);
+      for (const when of [0, 0.5, 1, 1.5, 2, 2.6, 3.2, 3.8, 4.4, 5, 5.6]) {
+        const start = Math.round(when * 48000);
+        pulse.getChannelData(0).fill(1, start, start + 10);
+      }
+      const pulseTrack = {
+        ...track,
+        firstBeat: 0,
+        tempoChanges: [{ time: 2, bpm: 100 }],
+      };
+      const source = offline.createBufferSource();
+      source.buffer = pulse;
+      source.connect(offline.destination);
+      for (const point of followPlan(pulseTrack, 0, 0, 120, 6, null, 6))
+        source.playbackRate.setValueAtTime(point.rate, point.time);
+      source.start();
+      const rendered = (await offline.startRendering()).getChannelData(0);
+      const onsets = [];
+      for (let i = 0; i < rendered.length; i++)
+        if (rendered[i] > 0.5 && (i === 0 || rendered[i - 1] <= 0.5))
+          onsets.push(i / 48000);
+      if (
+        onsets.length !== 10 ||
+        onsets.some((t, i) => Math.abs(t - i * 0.5) > 0.001)
+      )
+        throw Error("Rendered following pulses drift from master beats");
+
       const data = new Float32Array(engine.meter.fftSize);
       const started = engine.ctx.currentTime,
         stop = performance.now() + soakSeconds * 1000;
@@ -138,7 +171,23 @@ try {
         }
         engine.meter.getFloatTimeDomainData(data);
         if (data.some((value) => Math.abs(value) > 0.0001)) signalChecks++;
+        const beatA = beatAt(engine.channels.A.track, engine.channels.A.at);
+        const beatB = beatAt(engine.channels.B.track, engine.channels.B.at);
+        const phase = Math.abs((((beatA - beatB) % 1) + 1) % 1);
+        if (Math.min(phase, 1 - phase) > 0.06)
+          throw Error(
+            "Following decks lost beat phase " +
+              JSON.stringify({
+                checks,
+                phase,
+                beatA,
+                beatB,
+                diagnostics: engine.diagnostics.snapshot(),
+              }),
+          );
         engine.mix((checks % 11) / 10);
+        if (checks && checks % 240 === 0)
+          engine.setTempo(engine.tempo === 120 ? 122 : 120);
         if (checks % 4 === 0) {
           engine.set("A", "low", checks % 8 ? -6 : 0);
           await engine.pad(checks % 16);
@@ -153,6 +202,33 @@ try {
         throw Error(
           "Unexpected context interruption or clock stall during soak",
         );
+      engine.seek("A", engine.channels.A.buffer.duration);
+      await engine.toggle("A");
+      if (engine.channels.A.at > 1)
+        throw Error("Ended following deck did not restart near its first beat");
+      const oldTempo = engine.tempo;
+      let rejected = false;
+      try {
+        engine.setTempo(200);
+      } catch {
+        rejected = true;
+      }
+      if (!rejected || engine.tempo !== oldTempo)
+        throw Error("Unsupported master change was not atomic");
+      let released = "";
+      engine.onFollowError = (reason) => {
+        released = reason;
+      };
+      engine.channels.B.track = {
+        ...engine.channels.B.track,
+        tempoChanges: [{ time: 2, bpm: 185 }],
+      };
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (engine.channels.B.followBpm !== null || !released)
+        throw Error("Edited map did not safely release following");
+      engine.set("A", "rate", 1);
+      if (engine.channels.A.followBpm !== null)
+        throw Error("Manual rate did not release following");
       engine.stopSequence();
       await engine.dispose();
       return {
@@ -185,7 +261,7 @@ try {
     },
   );
   console.log(
-    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls and disposal`,
+    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing and disposal`,
   );
 } finally {
   clearTimeout(deadline);

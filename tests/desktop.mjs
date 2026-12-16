@@ -30,6 +30,7 @@ try {
   await recoveryChecks(desktop, page);
   await cancellationChecks(desktop, page, profile);
   await dynamicGridChecks(page);
+  await detectionChecks(page, profile);
   console.log(
     "PASS · Electron renderer isolation, SQLite/FTS library, Python subprocess BPM/key results",
   );
@@ -224,7 +225,86 @@ async function dynamicGridChecks(page) {
     .waitFor();
   await page.getByRole("button", { name: "Reset diagnostics" }).click();
   await page.getByTitle("Close dialog").click();
+  await page.getByLabel("Experience level").selectOption("Intermediate");
+  await page.getByLabel("Follow master Deck A").click();
+  assert.equal(
+    await page.getByLabel("Follow master Deck A").getAttribute("aria-pressed"),
+    "true",
+  );
+  const rate = page.getByLabel("Tempo Deck A", { exact: true });
+  await rate.focus();
+  await rate.press("ArrowRight");
+  assert.equal(
+    await page.getByLabel("Follow master Deck A").getAttribute("aria-pressed"),
+    "false",
+  );
   console.log(
-    "PASS · dynamic tempo editor, SQLite persistence, native grid validation, reload and diagnostics controls",
+    "PASS · continuous following UI and manual takeover; dynamic tempo editor, SQLite persistence, native grid validation, reload and diagnostics controls",
+  );
+}
+
+async function detectionChecks(page, profile) {
+  const sampleRate = 11025,
+    duration = 36;
+  const pcm = new Int16Array(sampleRate * duration);
+  for (const [start, bpm] of [
+    [0, 120],
+    [12, 100],
+    [24, 150],
+  ]) {
+    for (let beat = 0; beat < 12; beat += 60 / bpm) {
+      for (let i = 0; i < sampleRate * 0.16; i++) {
+        const time = i / sampleRate,
+          index = Math.round((start + beat) * sampleRate) + i;
+        if (index < pcm.length)
+          pcm[index] = Math.round(
+            24000 *
+              Math.sin(
+                2 * Math.PI * (50 * time + 1.5 * (1 - Math.exp(-time * 40))),
+              ) *
+              Math.exp(-time * 24),
+          );
+      }
+    }
+  }
+  const header = Buffer.alloc(44);
+  header.write("RIFF");
+  header.writeUInt32LE(36 + pcm.byteLength, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.byteLength, 40);
+  const file = join(profile, "tempo-changes.wav");
+  await writeFile(file, Buffer.concat([header, Buffer.from(pcm.buffer)]));
+  await page.getByTitle("Music Library", { exact: true }).click();
+  await page.getByTestId("import").setInputFiles(file);
+  await page.waitForFunction(
+    () => !document.querySelector(".import-btn")?.disabled,
+    undefined,
+    { timeout: 60000 },
+  );
+  const tracks = await page.evaluate(() =>
+    window.localMusic.list("tempo-changes"),
+  );
+  assert.equal(tracks.length, 1);
+  const track = tracks[0];
+  assert.equal(track.status, "Estimated");
+  assert.equal(track.tempoChanges.length, 2);
+  for (const [i, time, bpm] of [
+    [0, 12, 100],
+    [1, 24, 150],
+  ]) {
+    assert(Math.abs(track.tempoChanges[i].time - time) < 0.15);
+    assert(Math.abs(track.tempoChanges[i].bpm - bpm) < 1);
+  }
+  assert(track.analyzedSeconds >= 35.9);
+  console.log(
+    "PASS · real changing-tempo WAV import, Python detection, estimated map persistence and analysis coverage",
   );
 }

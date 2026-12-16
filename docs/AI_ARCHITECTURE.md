@@ -21,3 +21,9 @@ The beat generator emits a one-bar boolean grid for sixteen instruments. Ten aut
 Evaluate licensed pretrained providers for stems, embeddings, vocal detection and genre independently. Record dataset and model licenses, weight redistribution terms, runtime, RAM, platform support, model version and reference-set metrics before offering an explicit install. Separate model processes from playback. Structured actions from an optional local or remote language model must pass a tool allowlist, typed validation, permission checks and approval. Audio files and feedback require explicit authorization to leave the machine.
 
 Evaluate generalization using independent rights-cleared music and DJ-labelled transitions. Report BPM accuracy with and without octave tolerance, tonal accuracy, beat timing errors, failure coverage, ranking quality and blind listening scores. The six original practice arrangements are regression fixtures. New music is required to establish broader accuracy. Consented preference models, sparse genre-bridge search and audio-verified transition generation follow the roadmap.
+
+## Tempo-change estimator version 2
+
+A new conservative onset-interval pass finds six consecutive stable low-band pulse intervals. It emits an initial tempo and ordered change candidates when the local pulse rate changes by at least 3 BPM or 3.5%. Candidate tempos are bounded to 65–185 BPM. Near-octave changes are suppressed as ambiguous. Only a map with accepted changes replaces the global initial BPM. Key estimation remains unchanged.
+
+Analysis provenance is spectral-grid-py/2, with analyzedSeconds and estimated tempoChanges stored locally. The existing 90-second PCM limit remains. Manual metadata and maps are retained during retry. The constant original arrangements, a synthetic 120→100→150 sequence, silence and interrupted pulses are regression material. Broader musical generalization, smooth ramp detection and downbeat confidence remain open.

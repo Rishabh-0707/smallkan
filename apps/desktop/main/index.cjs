@@ -122,6 +122,9 @@ function safeTrack(t) {
     firstBeat: Number.isFinite(t.firstBeat) ? Math.max(0, t.firstBeat) : null,
     confidence: Number.isFinite(t.confidence) ? t.confidence : undefined,
     analysisVersion: String(t.analysisVersion ?? "").slice(0, 80),
+    analyzedSeconds: Number.isFinite(t.analyzedSeconds)
+      ? Math.max(0, Math.min(90, t.analyzedSeconds))
+      : undefined,
   };
 }
 function rpc(name, fn) {

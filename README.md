@@ -132,7 +132,7 @@ Open a local track's metadata dialog and choose Cancel analysis while its job is
 
 Automatic retries apply to worker failures and timeouts. The serial queue stays bounded to one active analysis, including its retry waits. Attempt counts are cumulative across explicit runs. A completed silent or ambiguous analysis stays completed with unknown fields. Restart recovery requires an explicit Retry action.
 
-The reliability command now defaults to a five-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
+The reliability command now defaults to a ten-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
 
 ```sh
 SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
@@ -146,12 +146,28 @@ In a track's metadata dialog, use Add tempo change to enter the source time in s
 
 Saved maps feed waveform markers, the live deck BPM display, beat-counted loops and instantaneous sync. Imported tracks store maps in SQLite, and practice tracks store corrections in local settings. Existing tracks use their original constant grid. Re-analysis preserves manual corrections. Existing active loop bounds stay fixed until a new loop is selected.
 
-Sync matches the local tempo and beat phase at the time of the action. Later source tempo changes continue naturally at the selected playback rate. Continuous tempo-following, automatic change-point analysis and time warping remain planned. The sequencer keeps its master tempo until changed or synchronized again. Automatic four-bar blends require constant-tempo tracks.
+Sync matches the local tempo and beat phase at the time of the action. Later source tempo changes continue naturally at the selected playback rate. Continuous master-tempo following and bounded change-point estimation are now available as described below. High-quality pitch-preserving time stretching remains planned. The sequencer keeps its master tempo until changed or synchronized again. Automatic four-bar blends require constant-tempo tracks.
 
 Open Studio settings for Audio interruption diagnostics. The session counters report context interruptions during active transport, clock stalls, missed sequencer deadlines and the largest observed step lateness. A clock stall means that a running audio clock advanced less than half the elapsed wall time across an active observation of at least 250 ms. A delayed UI timer with normally advancing audio time leaves the stall counter unchanged. The recent-event list is bounded to 100 entries, and Reset diagnostics clears the observations.
 
 These software observations identify potential interruption causes. Device-level underrun counters and perceptual dropout evaluation require native integration and listening tests. Intentional suspension and deliberately blocked JavaScript can produce diagnostic events.
 
-The default reliability run is now five minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
+The default reliability run is now ten minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
 
 The verified five-minute run completed 300.1 seconds with 1191/1191 nonzero output checks, zero late sequencer steps and zero observed audio-clock stalls during the monitored interval.
+
+## Automatic tempo changes and continuous master following
+
+Desktop Python analysis now estimates tempo-change points within its first 90 seconds of decoded audio. It looks for six sustained, regular low-band onset intervals, accepting changes of at least 3 BPM or 3.5%. Estimates target 65–185 BPM and suppress near-half/double-time ambiguities. Silence, missing pulses, syncopation, fills, gradual ramps and quiet introductions can limit detection. Browser preview analysis remains tempo-only. Retry analysis on an older imported track to use the updated estimator. Manual corrections are preserved.
+
+The metadata editor shows analysis coverage and estimated points. Review the map by listening before saving corrections or enabling following. The six original practice scores retain constant grids. Synthetic tests validate known 120→100→150 BPM transitions and reject changes on constant and interrupted pulse trains. Accuracy on a broader rights-cleared collection remains an evaluation milestone.
+
+In a deck's expanded controls, Follow master continuously adjusts playback rate so its mapped beats run at master BPM. The initial enable/play action aligns beat phase. Tempo-change boundaries and loop wraps use scheduled AudioParam events, while the playhead integrates the same rate plan. Master-tempo changes update active following decks without seeking. Every segment must remain within ±25% playback rate, and an unsupported master change is rejected before application.
+
+Manual tempo adjustment and Sync release following. An edited map outside the supported range releases following and shows a message. Following state is session-only. Rate changes also change pitch. This mode follows a shared master tempo. Automatic leader selection, live-onset phase tracking and pitch-preserving key lock remain planned.
+
+Following uses a bounded 750 ms look-ahead, refreshed on a 24 ms timer. Position integration and automation share one AudioContext timestamp. Settings diagnostics count exhausted follower scheduling horizons. A long UI stall can outlast the horizon and requires re-syncing or restarting following.
+
+The reliability test now defaults to ten minutes, checking source beat phase through tempo changes and loop wraps, periodically changing master BPM, measuring master output and checking cleanup. It also renders a known variable-tempo pulse train offline and checks the output against evenly spaced master beats.
+
+The ten-minute continuous-following regression passed for 600.1 seconds with 2344/2344 nonzero output checks, no beat-phase failures and zero sequencer, clock-stall or follower-deadline events during the monitored run. Device listening remains pending.

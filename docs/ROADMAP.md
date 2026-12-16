@@ -1,0 +1,17 @@
+# Development roadmap
+
+The master specification and feature matrix retain the full set of requested features. This draft prioritizes the first local two-song mix, eleven guided exercises, editable percussion and a transparent recommendation layer.
+
+| Milestone | Deliverable | Dependency and release gate |
+|---|---|---|
+| Foundation and mixing | Isolated desktop shell, two decks, local library, audible mixer, loops, cues and original practice set | Build, integration and listening checks on target devices |
+| Analysis and reliability | Improve sync and grid correction, cancellation/retry, confidence display and cached multiresolution waveforms | Validate an independent licensed collection, check silence and ambiguous tempo, profile imports and memory |
+| Learning and beats | Improve lesson handoff, timing feedback, metronome, quantization, swing and multi-bar arrangements | Verify beginners can complete the eleven real actions and hear a synchronized overlay |
+| A · Advanced intelligence | Beat/downbeat and phrase detection, embeddings, candidate previews and genre-bridge search | Audited data, independent timing references, listening comparisons |
+| B · Creative production | Licensed stem inference, vocal slicing, basslines, layering, drops and scenes | Background model manager, cancellation, stem assets, remix permissions |
+| C · Professional audio | Native C++20 engine, time stretch, independent cue routing, four decks, scratching, native effects and MIDI | License review, cross-engine conformance, measured latency and long-session soak tests |
+| D · Controllers | Authenticated mobile pairing, tablet controls, mapping and macros | Unified event envelopes, revocation, device discovery and recovery |
+| E · Personalization | Optional accounts, consent-based feedback, trained models, synchronization and cloud jobs | Rights review, local-first outbox, authentication, budget and operational approval |
+| F · Performance ecosystem | Multitrack and retrospective capture, replay, visuals, lighting, requests, collaboration and authorized providers | Routing and event history, device tests, permission checks and per-provider licensing |
+
+The next milestone is completing the analysis and reliability release gate. Add track-specific beatgrid editing and job retry, then benchmark imports and repeated transitions during playback on the founder's target laptop. Improve unrelated future modules only after the first-mix workflow is repeatable.

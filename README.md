@@ -1,0 +1,118 @@
+# smallkan
+
+**Learn. Mix. Create. Perform.**
+
+An offline-first desktop DJ workstation for a first two-song mix. It opens with two original practice tracks loaded. Use the same mixer, sequencer and local library in Basic, Intermediate or Advanced mode.
+
+## Install and launch
+
+Use Node.js 22.13 or a newer supported even-numbered release, npm, and a desktop audio output. Development was performed on Apple Silicon with Node 26.10. The first installation downloads npm packages and the Electron runtime. The desktop application subsequently runs locally.
+
+```sh
+cd "/Users/rishabhsinghparmar/Documents/smallKAN_draft1"
+npm ci
+npm exec -- install-electron --no
+npm run build
+npm run desktop
+```
+
+On subsequent launches use `npm run desktop`. After changing source, `npm start` rebuilds and launches. Move or clone the project to a fully local directory when your Documents folder uses on-demand cloud storage. The packaged index requires the desktop protocol or an HTTP origin.
+
+### Optional desktop analysis
+
+Python 3.13, NumPy and SciPy were used for the tested BPM and key estimator. Activate the environment in the terminal that launches Electron. The original practice scores, manual import, deck playback and beat production also work when analysis is unavailable.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r services/music-analysis/requirements.txt
+npm run desktop
+```
+
+On Windows, activate the environment with `.venv\Scripts\Activate.ps1` and set `$env:SMALLKAN_PYTHON = (Get-Command python).Source`. The main process accepts SMALLKAN_PYTHON as an explicit executable path. Windows and Linux desktop behavior requires verification.
+
+### Browser development
+
+```sh
+npm run dev
+```
+
+Open the loopback URL printed by Vite. The browser preview stores imported files in IndexedDB and uses a lighter tempo-only background estimator. Browser and desktop profiles have independent libraries.
+
+## Make a first mix
+
+1. Press play on Deck A. Night Transit is an original 124 BPM arrangement. Move the crossfader fully left to hear it alone.
+2. Play Deck B and press its Sync button to match Deck A. When both grids are known, Sync also aligns beat phase at that instant.
+3. Move the crossfader toward B. The three EQ knobs per deck change low, middle and high frequencies. Drag knobs horizontally or focus one and use the arrow keys.
+4. Select Beat Lab and strike the pads. Toggle steps or choose a preset, then press Play pattern. Switch back to Mix Studio while it plays.
+5. Open DJ Academy for eleven exercises that advance through actual control use. The Copilot panel ranks available tracks using tempo and key. Transition plan previews a four-bar blend that can be approved or cancelled.
+6. Use Record and Stop rec to export the live master mix, including drums, master level and effects.
+
+Use Import tracks or drop a file on the library. Loading a track is separate from starting playback. A and B buttons or a drag from a library row assign the track to a deck. For authorized local imports, the desktop saves a private content-addressed copy. Edit metadata with the row menu. The source file stays intact. Score metadata, imported estimates and manual corrections carry separate provenance.
+
+## Controls and persistence
+
+| Control | Action |
+|---|---|
+| Z / X | Toggle deck A / B in mixing workspaces |
+| Q / W | Pause and return deck A / B to its first cue or start |
+| A / S | Sync deck A / B |
+| 1 / 2 | Toggle four-beat loop on deck A / B |
+| Left / Right | Move the crossfader |
+| 1–4, QWER, ASDF, ZXCV | Sixteen instruments while Beat Lab is open |
+| ? | Open shortcut editor |
+
+Shortcuts ignore editable fields and held-key repeats. Basic mode shows transport, waveform, mixer and loops. Each deck's sliders icon reveals tempo, filter and four hot cues. Intermediate keeps these open. Advanced also links to channel effect controls. The mixer speaker button reveals channel volumes. Settings controls master volume, tempo and independent assistance mode.
+
+The desktop saves imported audio and analysis, loaded track IDs, hot cues, favorites, master settings, mode, keyboard mappings, lesson progress and explicitly saved beat patterns. Reopening starts paused. Positions, FX tails, channel settings and active recordings are session-only.
+
+## Repository
+
+| Location | Contents |
+|---|---|
+| apps/desktop/main and preload | Electron lifecycle, isolated local protocol, guarded IPC, SQLite/FTS5, private media and Python process |
+| apps/desktop/renderer | React workstation, Zustand session coordination, commands, controls and academy |
+| packages/audio-engine | Two-deck Web Audio graph, scheduling, waveform peaks, effects, meters and recording |
+| packages/beat-engine | Sixteen synthesized voices, ten presets and seeded editable patterns |
+| packages/music-library | Track contracts, import pipeline, metadata, content hashes and storage adapters |
+| packages/intelligence | Explainable ranking, harmonic relationships and bounded transition plans |
+| services/music-analysis | Bounded NumPy/SciPy DSP estimator and pytest fixtures |
+| public/practice and scripts/compose.py | Six original PCM arrangements, cover prints, scores and reproducible generator |
+| tests | Vitest and Playwright checks for the browser and desktop flows |
+| docs and AGENTS.md | Master brief, feature matrix, engineering decisions, security and roadmap |
+
+## Verification
+
+Run from the repository root. For the desktop integration test, activate the analysis environment first. Tests use a fresh temporary desktop profile and isolated browser context.
+
+```sh
+npm run build
+npm run lint
+npm test
+python -m pytest -q services/music-analysis
+npm exec -- playwright install chromium
+npm run test:ui
+npm run test:desktop
+```
+
+The integration flows exercise deck transport, mode changes, cue and loop controls, keyboard focus handling, saved patterns, sample scheduling, real audio import, duplicate detection, session recovery and lesson progression. They decode a master recording and check its PCM peak. The Python tests compare estimates with all six original scores and check missing-data behavior. Manual device and listening checks are described in docs/DEVELOPMENT_GUIDE.md.
+
+## Scope and next milestone
+
+The draft uses whole-track decoding, projected constant-tempo grids and playback-rate pitch changes. Limit imports to 100 MiB and twenty minutes per track. Filename and embedded tag fallback apply when metadata is incomplete. Inference on a short excerpt can miss a later tempo or key change. Automatic suggestions use deterministic local rules. The recording remains in memory until export. Long recording sessions, large-library performance, headphone cue routing, hardware latency, signed packaging and cross-platform distribution require further work.
+
+The next milestone is grid correction, recoverable analysis jobs and sustained-playback profiling on real hardware. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
+
+- [Master product requirements](docs/PRODUCT_REQUIREMENTS.md)
+- [Feature matrix](docs/FEATURE_MATRIX.md)
+- [System design](docs/SYSTEM_DESIGN.md)
+- [Audio engine](docs/AUDIO_ENGINE.md)
+- [AI architecture](docs/AI_ARCHITECTURE.md)
+- [Database design](docs/DATABASE_DESIGN.md)
+- [Security and licensing](docs/SECURITY.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Development and listening guide](docs/DEVELOPMENT_GUIDE.md)
+
+## License
+
+Project source, original practice arrangements and synthesized assets are available under the MIT license. Third-party dependencies retain their respective licenses.

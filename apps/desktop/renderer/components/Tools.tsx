@@ -1,0 +1,457 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  ChevronRight,
+  Headphones,
+  X,
+  Waves,
+} from "lucide-react";
+import {
+  audio,
+  command,
+  correct,
+  lessons,
+  message,
+  notify,
+  patch,
+  save,
+  setAssist,
+  state,
+  useStudio,
+  type Dialog,
+} from "../studio";
+import { padKeys } from "../../../../packages/beat-engine/pattern";
+import { Plan } from "./Library";
+export const defaults: Record<string, string> = {
+  playA: "z",
+  playB: "x",
+  syncA: "a",
+  syncB: "s",
+  cueA: "q",
+  cueB: "w",
+  loopA: "1",
+  loopB: "2",
+  crossLeft: "ArrowLeft",
+  crossRight: "ArrowRight",
+};
+export function mappings(): Record<string, string> {
+  try {
+    return {
+      ...defaults,
+      ...JSON.parse(localStorage.getItem("smallkan.keys") ?? "{}"),
+    };
+  } catch {
+    return defaults;
+  }
+}
+export function useKeyboard() {
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => {
+      if (
+        e.repeat ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.isComposing ||
+        state().dialog ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.closest("input,textarea,select,[role=textbox]")))
+      )
+        return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === "?") {
+        patch({ dialog: "shortcuts" });
+        return;
+      }
+      if (state().view === "Beat Lab") {
+        const i = padKeys.indexOf(key);
+        if (i >= 0 && key.length === 1) {
+          e.preventDefault();
+          void command({ type: "pad", value: i });
+        }
+        return;
+      }
+      const action = Object.entries(mappings()).find(
+        (pair) => pair[1] === key,
+      )?.[0];
+      if (!action) return;
+      e.preventDefault();
+      const id = action.endsWith("A") ? "A" : "B";
+      if (action.startsWith("play")) void command({ type: "play", id });
+      else if (action.startsWith("cue")) void command({ type: "cue", id });
+      else if (action.startsWith("sync")) void command({ type: "sync", id });
+      else if (action.startsWith("loop"))
+        void command({
+          type: "loop",
+          id,
+          value: audio.channels[id].loop ? 0 : 4,
+        });
+      else
+        void command({
+          type: "cross",
+          value: audio.cross + (action === "crossLeft" ? -0.05 : 0.05),
+        });
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+}
+function Shortcuts() {
+  const [map, setMap] = useState(mappings),
+    [editing, setEditing] = useState(""),
+    [error, setError] = useState("");
+  return (
+    <>
+      <p>
+        Choose a key to change its assignment. Mixing shortcuts pause while you
+        type.
+      </p>
+      <div className="keymap">
+        {Object.entries(map).map(([action, key]) => (
+          <div key={action}>
+            <span>{action.replace(/([A-Z])/g, " $1")}</span>
+            <button
+              onClick={() => {
+                setEditing(action);
+                setError("");
+              }}
+              onKeyDown={(e) => {
+                if (action !== editing || e.key === "Tab") return;
+                if (e.key === "Escape") {
+                  setEditing("");
+                  return;
+                }
+                e.preventDefault();
+                const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+                if (
+                  !/^[a-z0-9]$|^Arrow(Left|Right|Up|Down)$/.test(k) ||
+                  Object.entries(map).some(([a, v]) => a !== action && v === k)
+                ) {
+                  setError("Choose an unused letter, digit, or arrow key.");
+                  return;
+                }
+                const next = { ...map, [action]: k };
+                save("keys", next);
+                setMap(next);
+                setEditing("");
+                setError("");
+              }}
+            >
+              {editing === action ? "Press a key" : key}
+            </button>
+          </div>
+        ))}
+      </div>
+      <p>
+        {error ||
+          "In Beat Lab the 1–4, Q–R, A–F and Z–V rows trigger the 16 pads."}
+      </p>
+    </>
+  );
+}
+function Settings() {
+  const s = useStudio();
+  return (
+    <>
+      <label>
+        Assistance mode
+        <select
+          value={s.assist}
+          onChange={(e) => setAssist(e.target.value as typeof s.assist)}
+        >
+          {["Manual", "Learning", "Assisted", "Semi-automatic"].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <small>
+        Learning includes lesson guidance. Assisted provides track suggestions.
+        Approve a plan to run a timed blend.
+      </small>
+      <label>
+        Master volume{" "}
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step=".01"
+          value={s.master}
+          onChange={(e) => command({ type: "master", value: +e.target.value })}
+        />
+        {Math.round(s.master * 100)}%
+      </label>
+      <label>
+        Master BPM
+        <input
+          type="number"
+          min="40"
+          max="240"
+          step=".1"
+          defaultValue={audio.tempo}
+          onBlur={(e) => command({ type: "bpm", value: +e.target.value })}
+        />
+      </label>
+      <div className="device">
+        <Headphones />
+        <div>
+          <b>System output</b>
+          <small>
+            {audio.ctx.sampleRate / 1000} kHz · Web Audio · {audio.ctx.state}
+          </small>
+        </div>
+      </div>
+      <p>Choose speakers or headphones in your system sound settings.</p>
+    </>
+  );
+}
+function Edit() {
+  const t = state().edit!;
+  const [bpm, setBpm] = useState(t.bpm?.toString() ?? ""),
+    [key, setKey] = useState(t.key ?? ""),
+    [err, setErr] = useState("");
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await correct(t, +bpm, key || null);
+          patch({ dialog: null });
+          notify("Track metadata saved");
+        } catch (e) {
+          setErr(message(e));
+        }
+      }}
+    >
+      <b>{t.title}</b>
+      <p>
+        {t.source === "practice"
+          ? "Original score metadata"
+          : t.status + " · " + (t.analysisVersion ?? "manual mixing available")}
+      </p>
+      <label>
+        BPM
+        <input
+          type="number"
+          min="30"
+          max="300"
+          step=".1"
+          required
+          value={bpm}
+          onChange={(e) => setBpm(e.target.value)}
+        />
+      </label>
+      <label>
+        Musical key
+        <select value={key} onChange={(e) => setKey(e.target.value)}>
+          <option value="">Unknown</option>
+          {"C C# D Eb E F F# G Ab A Bb B".split(" ").flatMap((n) =>
+            ["major", "minor"].map((m) => (
+              <option key={n + m}>
+                {n} {m}
+              </option>
+            )),
+          )}
+        </select>
+      </label>
+      <p>{err}</p>
+      <button className="primary">Save correction</button>
+    </form>
+  );
+}
+export function Modal() {
+  const d = useStudio((s) => s.dialog),
+    ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (d && !ref.current?.open) ref.current?.showModal();
+    if (!d && ref.current?.open) ref.current.close();
+  }, [d]);
+  const titles: Record<Exclude<Dialog, null>, string> = {
+    settings: "Studio settings",
+    shortcuts: "Keyboard shortcuts",
+    plan: "Transition plan",
+    catalog: "Product roadmap",
+    edit: "Track metadata",
+  };
+  return (
+    <dialog
+      ref={ref}
+      onCancel={() => patch({ dialog: null })}
+      onClick={(e) => {
+        if (e.target === ref.current) patch({ dialog: null });
+      }}
+    >
+      <div className="section-head">
+        <h2>{d ? titles[d] : ""}</h2>
+        <button
+          className="icon plain"
+          title="Close dialog"
+          onClick={() => patch({ dialog: null })}
+        >
+          <X size={18} />
+        </button>
+      </div>
+      <div className="modal-body">
+        {d === "settings" ? (
+          <Settings />
+        ) : d === "shortcuts" ? (
+          <Shortcuts />
+        ) : d === "plan" ? (
+          <Plan />
+        ) : d === "edit" ? (
+          <Edit />
+        ) : d === "catalog" ? (
+          <>
+            <p>
+              The local mixer, practice library, Beat Lab and guided lessons are
+              available in this draft.
+            </p>
+            {[
+              [
+                "Music intelligence",
+                "Improved grids, phrase analysis and transition previews",
+              ],
+              [
+                "Creative production",
+                "Stem separation, vocal chopping and arrangement",
+              ],
+              [
+                "Professional audio",
+                "Native engine, key lock, cue routing and four decks",
+              ],
+              ["Controllers", "MIDI Learn, tablet pairing and custom macros"],
+              [
+                "Cloud and personalization",
+                "Optional backups, accounts and consent-based models",
+              ],
+              [
+                "Performance ecosystem",
+                "Visuals, multitrack recording, lighting and collaboration",
+              ],
+            ].map(([title, desc]) => (
+              <div className="roadmap-row" key={title}>
+                <b>{title}</b>
+                <span>Planned</span>
+                <small>{desc}</small>
+              </div>
+            ))}
+            <small>
+              Full implementation status is in docs/FEATURE_MATRIX.md.
+            </small>
+          </>
+        ) : null}
+      </div>
+    </dialog>
+  );
+}
+export function Academy() {
+  const s = useStudio();
+  return (
+    <section className="panel academy">
+      <div className="section-head">
+        <h2>
+          <BookOpen />
+          Your first guided mix
+        </h2>
+        <span>{s.lesson} / 11 complete</span>
+      </div>
+      {lessons.map(([title, body], i) => (
+        <div
+          key={title}
+          className={"lesson " + (i === s.lesson ? "current" : "")}
+        >
+          <span className="lesson-num">
+            {i < s.lesson ? (
+              <Check size={16} />
+            ) : (
+              String(i + 1).padStart(2, "0")
+            )}
+          </span>
+          <div>
+            <b>{title}</b>
+            <p>{body}</p>
+          </div>
+          {i === s.lesson && (
+            <button
+              className="primary"
+              onClick={() =>
+                patch({
+                  learning: true,
+                  view: [0, 8, 9].includes(i)
+                    ? "Beat Lab"
+                    : i === 1
+                      ? "Mix Studio"
+                      : "Mix Studio",
+                  dialog: i === 1 ? "settings" : null,
+                })
+              }
+            >
+              Practice <ChevronRight size={13} />
+            </button>
+          )}
+        </div>
+      ))}
+      {s.lesson === lessons.length && (
+        <button
+          onClick={() => {
+            patch({ lesson: 0, learning: true });
+            save("lesson", 0);
+          }}
+        >
+          Practice again
+        </button>
+      )}
+    </section>
+  );
+}
+export function FX() {
+  useStudio((s) => s.rev);
+  return (
+    <div className="decks">
+      {(["A", "B"] as const).map((id) => (
+        <section className={"panel deck-" + id} key={id}>
+          <div className="section-head">
+            <h2>
+              <Waves />
+              Deck {id} effects
+            </h2>
+            <span className="mini-letter">{id}</span>
+          </div>
+          <div className="form-body">
+            <b>{audio.channels[id].track?.title}</b>
+            {(["echo", "reverb", "filter"] as const).map((p) => (
+              <label key={p}>
+                {p}
+                <input
+                  aria-label={"Deck " + id + " " + p + " send"}
+                  type="range"
+                  min={p === "filter" ? -1 : 0}
+                  max="1"
+                  step=".01"
+                  value={audio.channels[id].settings[p]}
+                  onChange={(e) =>
+                    command({
+                      type: "control",
+                      id,
+                      control: p,
+                      value: +e.target.value,
+                    })
+                  }
+                />
+              </label>
+            ))}
+            <button
+              onClick={() => {
+                for (const p of ["echo", "reverb", "filter"] as const)
+                  void command({ type: "control", id, control: p, value: 0 });
+              }}
+            >
+              Reset effects
+            </button>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

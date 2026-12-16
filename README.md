@@ -120,7 +120,7 @@ Project source, original practice arrangements and synthesized assets are availa
 
 ## Beatgrid and analysis recovery
 
-Open a track row menu to edit BPM, key and the first downbeat in source seconds. For a loaded track, seek to its first strong beat and choose Use deck playhead as downbeat, then save. Downbeats repeat every four beats. Changes persist for local and practice tracks and feed waveform markers, newly created loops and synchronization. Existing active loops retain their chosen region. This editor handles a constant-tempo 4/4 grid.
+Open a track row menu to edit BPM, key and the first downbeat in source seconds. For a loaded track, seek to its first strong beat and choose Use deck playhead as downbeat, then save. Downbeats repeat every four beats. Changes persist for local and practice tracks and feed waveform markers, newly created loops and synchronization. Existing active loops retain their chosen region. The editor supports manual tempo changes with a continuous 4/4 beat count.
 
 The same dialog shows analysis state and offers Retry analysis. Jobs run serially and persist pending/running/completed/failed states, attempt counts and bounded error details. On reopening, interrupted jobs become failed and can be retried. Missing Python or unsupported analysis leaves manual playback available. Retrying preserves manually corrected BPM, key and grid origin. Queued work, active analysis and retry waits can now be cancelled. Worker failures retry automatically after 1 and 2 seconds, for at most three attempts per explicit run. Decode and file-access failures stop immediately. Cancelled jobs remain cancelled after restart. Interrupted pending, active or waiting jobs reopen as failed for explicit recovery.
 
@@ -132,10 +132,26 @@ Open a local track's metadata dialog and choose Cancel analysis while its job is
 
 Automatic retries apply to worker failures and timeouts. The serial queue stays bounded to one active analysis, including its retry waits. Attempt counts are cumulative across explicit runs. A completed silent or ambiguous analysis stays completed with unknown fields. Restart recovery requires an explicit Retry action.
 
-The reliability command now defaults to a two-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
+The reliability command now defaults to a five-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
 
 ```sh
 SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
 ```
 
 The verified two-minute run produced nonzero output on 477 of 477 checks. These checks cover software signal and transport continuity. Hardware latency, audible artifacts and a full performance-length set still require device tests.
+
+## Dynamic beatgrids and interruption diagnostics
+
+In a track's metadata dialog, use Add tempo change to enter the source time in seconds and the BPM after that point. Points must be strictly ordered, after the first downbeat and before the end of the track. Up to 64 points are supported. The base BPM applies before the first change. Beat and bar phase remain continuous across changes, including changes between beats.
+
+Saved maps feed waveform markers, the live deck BPM display, beat-counted loops and instantaneous sync. Imported tracks store maps in SQLite, and practice tracks store corrections in local settings. Existing tracks use their original constant grid. Re-analysis preserves manual corrections. Existing active loop bounds stay fixed until a new loop is selected.
+
+Sync matches the local tempo and beat phase at the time of the action. Later source tempo changes continue naturally at the selected playback rate. Continuous tempo-following, automatic change-point analysis and time warping remain planned. The sequencer keeps its master tempo until changed or synchronized again. Automatic four-bar blends require constant-tempo tracks.
+
+Open Studio settings for Audio interruption diagnostics. The session counters report context interruptions during active transport, clock stalls, missed sequencer deadlines and the largest observed step lateness. A clock stall means that a running audio clock advanced less than half the elapsed wall time across an active observation of at least 250 ms. A delayed UI timer with normally advancing audio time leaves the stall counter unchanged. The recent-event list is bounded to 100 entries, and Reset diagnostics clears the observations.
+
+These software observations identify potential interruption causes. Device-level underrun counters and perceptual dropout evaluation require native integration and listening tests. Intentional suspension and deliberately blocked JavaScript can produce diagnostic events.
+
+The default reliability run is now five minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
+
+The verified five-minute run completed 300.1 seconds with 1191/1191 nonzero output checks, zero late sequencer steps and zero observed audio-clock stalls during the monitored interval.

@@ -4,7 +4,7 @@ import { createServer } from "vite";
 const server = await createServer({
   server: { port: 0, host: "127.0.0.1", watch: null, hmr: false },
 });
-const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 120);
+const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 300);
 if (!Number.isFinite(soakSeconds) || soakSeconds < 10 || soakSeconds > 3600)
   throw Error("SMALLKAN_SOAK_SECONDS must be 10–3600");
 let browser;
@@ -26,7 +26,11 @@ try {
       title: "Test",
       artist: "",
       genre: "",
-      duration: 2,
+      duration: 61,
+      tempoChanges: [
+        { time: 2, bpm: 100 },
+        { time: 6, bpm: 140 },
+      ],
       bpm: 120,
       key: null,
       firstBeat: 0.125,
@@ -87,8 +91,32 @@ try {
       );
       await engine.toggle("A");
       await engine.toggle("B");
+      engine.seek("A", 1.5);
+      engine.seek("B", 2.5);
+      if (!engine.sync("B"))
+        throw Error("Dynamic-grid sync rejected a valid rate");
+      const { beatAt } = await import("/packages/audio-engine/grid.ts");
+      const phaseA = beatAt(engine.channels.A.track, engine.channels.A.at) % 1;
+      const phaseB = beatAt(engine.channels.B.track, engine.channels.B.at) % 1;
+      const distance = Math.abs(phaseA - phaseB);
+      if (Math.min(distance, 1 - distance) > 0.05)
+        throw Error("Dynamic-grid phase sync drifted");
       engine.channels.A.setLoop(8);
       engine.channels.B.setLoop(8);
+      // Induce observed context interruption and scheduler lateness before the soak.
+      await engine.ctx.suspend();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (engine.diagnostics.contextInterruptions < 1)
+        throw Error("Context suspension was not diagnosed");
+      await engine.ctx.resume();
+      const blockedUntil = performance.now() + 250;
+      while (performance.now() < blockedUntil) {
+        /* Deliberately delay the JS scheduler. */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      if (engine.diagnostics.lateSteps < 1)
+        throw Error("Missed sequencer deadline was not diagnosed");
+      engine.diagnostics.reset();
       const data = new Float32Array(engine.meter.fftSize);
       const started = engine.ctx.currentTime,
         stop = performance.now() + soakSeconds * 1000;
@@ -120,9 +148,15 @@ try {
       if (signalChecks < checks * 0.9)
         throw Error("Output signal missing during soak");
       const elapsed = engine.ctx.currentTime - started;
+      const diagnostics = engine.diagnostics.snapshot();
+      if (diagnostics.contextInterruptions || diagnostics.clockStalls)
+        throw Error(
+          "Unexpected context interruption or clock stall during soak",
+        );
       engine.stopSequence();
       await engine.dispose();
       return {
+        diagnostics,
         checks,
         signalChecks,
         elapsed,
@@ -151,7 +185,7 @@ try {
     },
   );
   console.log(
-    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks and disposal`,
+    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls and disposal`,
   );
 } finally {
   clearTimeout(deadline);

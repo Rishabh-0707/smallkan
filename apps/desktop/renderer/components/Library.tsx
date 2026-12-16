@@ -406,7 +406,10 @@ export function Plan() {
           {!a.playing && <small>Start Deck A to enable the blend.</small>}
         </>
       ) : (
-        <p>Set both BPM values and choose tracks within 25% of each other.</p>
+        <p>
+          Automatic blends require constant-tempo tracks within 25% of each
+          other. Use manual mixing with tempo-change grids.
+        </p>
       )}
       {state().transitioning && (
         <button onClick={cancelFade}>Cancel blend</button>

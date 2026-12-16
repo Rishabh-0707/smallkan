@@ -205,6 +205,7 @@ function Settings() {
         </div>
       </div>
       <p>Choose speakers or headphones in your system sound settings.</p>
+      <AudioDiagnosticsPanel />
     </>
   );
 }
@@ -216,7 +217,8 @@ function Edit() {
   const [bpm, setBpm] = useState(t.bpm?.toString() ?? ""),
     [key, setKey] = useState(t.key ?? ""),
     [err, setErr] = useState(""),
-    [firstBeat, setFirstBeat] = useState(t.firstBeat?.toString() ?? "");
+    [firstBeat, setFirstBeat] = useState(t.firstBeat?.toString() ?? ""),
+    [changes, setChanges] = useState(t.tempoChanges ?? []);
   return (
     <form
       onSubmit={async (e) => {
@@ -227,6 +229,7 @@ function Edit() {
             +bpm,
             key || null,
             firstBeat === "" ? null : +firstBeat,
+            changes,
           );
           patch({ dialog: null });
           notify("Track metadata saved");
@@ -279,8 +282,8 @@ function Edit() {
         />
       </label>
       <small>
-        Place bar one on a strong beat. The grid repeats every four beats from
-        this point.
+        Place bar one on a strong beat. Bars repeat every four beats from this
+        point.
       </small>
       <button
         type="button"
@@ -296,6 +299,77 @@ function Edit() {
       >
         Use deck playhead as downbeat
       </button>
+      <fieldset>
+        <legend>Tempo changes</legend>
+        <small>
+          Set the source time and BPM where tempo changes. Beat and bar phase
+          stay continuous.
+        </small>
+        {changes.map((point, i) => (
+          <div className="row tempo-change" key={i}>
+            <input
+              aria-label={"Change " + (i + 1) + " time"}
+              type="number"
+              min="0"
+              max={t.duration}
+              step=".001"
+              value={point.time}
+              onChange={(e) =>
+                setChanges(
+                  changes.map((p, j) =>
+                    j === i ? { ...p, time: +e.target.value } : p,
+                  ),
+                )
+              }
+            />
+            <input
+              aria-label={"Change " + (i + 1) + " BPM"}
+              type="number"
+              min="30"
+              max="300"
+              step=".1"
+              value={point.bpm}
+              onChange={(e) =>
+                setChanges(
+                  changes.map((p, j) =>
+                    j === i ? { ...p, bpm: +e.target.value } : p,
+                  ),
+                )
+              }
+            />
+            <button
+              type="button"
+              title={"Remove change " + (i + 1)}
+              onClick={() => setChanges(changes.filter((_, j) => j !== i))}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          disabled={changes.length >= 64}
+          onClick={() => {
+            const ch = Object.values(audio.channels).find(
+              (c) => c.track?.id === t.id,
+            );
+            setChanges([
+              ...changes,
+              {
+                time:
+                  ch?.at ??
+                  Math.min(
+                    t.duration - 0.01,
+                    (changes.at(-1)?.time ?? (+firstBeat || 0)) + 4,
+                  ),
+                bpm: +bpm || 120,
+              },
+            ]);
+          }}
+        >
+          Add tempo change
+        </button>
+      </fieldset>
       {t.source === "local" && (
         <>
           <p>
@@ -518,5 +592,43 @@ export function FX() {
         </section>
       ))}
     </div>
+  );
+}
+
+function AudioDiagnosticsPanel() {
+  const [data, setData] = useState(() => audio.diagnostics.snapshot());
+  useEffect(() => {
+    const timer = setInterval(() => setData(audio.diagnostics.snapshot()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <section aria-label="Audio interruption diagnostics">
+      <h3>Audio interruption diagnostics</h3>
+      <p>
+        Context interruptions {data.contextInterruptions} · Clock stalls{" "}
+        {data.clockStalls} · Late sequencer steps {data.lateSteps}
+      </p>
+      <small>
+        Largest missed step deadline {data.maxLatenessMs.toFixed(1)} ms. Context
+        and timing observations can identify potential interruptions. Device
+        underrun counters require native audio integration.
+      </small>
+      <ul>
+        {data.events.slice(-5).map((event, i) => (
+          <li key={i}>
+            {(event.at / 1000).toFixed(1)}s · {event.detail}
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={() => {
+          audio.diagnostics.reset();
+          setData(audio.diagnostics.snapshot());
+        }}
+      >
+        Reset diagnostics
+      </button>
+    </section>
   );
 }

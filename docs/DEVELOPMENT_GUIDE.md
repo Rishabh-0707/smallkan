@@ -20,3 +20,9 @@ Record the operating system, audio device, sample rate, track IDs, action and ob
 ## Extended regression run
 
 Use SMALLKAN_SOAK_SECONDS=600 npm run test:reliability for a ten-minute software soak, or a value up to 3600 for one hour. Run on the target laptop with its normal audio device and power settings. Repeat manual listening with local audio while retrying and cancelling analysis. The automated test exercises real audio nodes and measured output, and reports its actual checks. Device scheduling, output latency and perceptual artifacts need separate observations.
+
+## Dynamic timing and dropout investigation
+
+Create two tempo points on a local test track, reopen the application and compare waveform bar spacing around each point. Create a loop that crosses a tempo boundary and sync another deck at a known point. Confirm the local BPM and phase by listening, and re-sync after a later tempo change. The master sequencer stays at its chosen BPM.
+
+Open interruption diagnostics before testing device changes or system sleep. Record context events, clock stalls, late-step counts and the measured maximum lateness together with the output device and symptoms. Intended pauses and heavy JavaScript can create software observations. Device underruns require native diagnostics. The automated reliability test now defaults to five minutes and supports 10–3600 seconds.

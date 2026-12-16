@@ -1,3 +1,8 @@
+import {
+  beatAt,
+  timeAtBeat,
+  tempoAt,
+} from "../../../../packages/audio-engine/grid";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ChevronDown,
@@ -77,17 +82,17 @@ function Wave({ id }: { id: DeckID }) {
       ctx.fillRect(0, 0, width, height);
       const axis = height - 18,
         center = axis * 0.52;
-      const beat = 60 / (ch.track?.bpm ?? 120),
-        origin = ch.track?.firstBeat ?? 0;
-      const tick = ch.track?.bpm ? beat : 1;
+      const grid = ch.track ?? { bpm: null, firstBeat: null };
+      const markerTime = (beat: number) =>
+        grid.bpm ? timeAtBeat(grid, beat) : beat;
       ctx.font = "8px ui-monospace, monospace";
       ctx.textAlign = "left";
       for (
-        let b = Math.floor((start - origin) / tick);
-        origin + b * tick <= start + seconds;
+        let b = Math.floor(grid.bpm ? beatAt(grid, start) : start);
+        markerTime(b) <= start + seconds;
         b++
       ) {
-        const x = ((origin + b * tick - start) * width) / seconds;
+        const x = ((markerTime(b) - start) * width) / seconds;
         ctx.strokeStyle = b % 4 === 0 ? "#ffffff2a" : "#ffffff10";
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -96,7 +101,7 @@ function Wave({ id }: { id: DeckID }) {
         if (b % 4 === 0) {
           ctx.fillStyle = "#8c9c9f";
           ctx.fillText(
-            timeLabel(Math.max(0, origin + b * tick)),
+            timeLabel(Math.max(0, markerTime(b))),
             x + 5,
             height - 5,
           );
@@ -311,8 +316,7 @@ export function Deck({ id }: { id: DeckID }) {
         </div>
         <div className="deck-meta">
           <strong>
-            {t?.bpm ? (t.bpm * ch.settings.rate).toFixed(1) : "—"}{" "}
-            <small>BPM</small>
+            <LiveTempo id={id} /> <small>BPM</small>
           </strong>
           <span>{t?.key ?? "Key unavailable"}</span>
         </div>
@@ -566,4 +570,20 @@ export function Mixer() {
       )}
     </section>
   );
+}
+
+function LiveTempo({ id }: { id: DeckID }) {
+  const read = () => {
+    const ch = audio.channels[id],
+      t = ch.track;
+    return t?.bpm
+      ? ((tempoAt(t, ch.at) ?? t.bpm) * ch.settings.rate).toFixed(1)
+      : "—";
+  };
+  const [value, setValue] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setValue(read()), 200);
+    return () => clearInterval(timer);
+  }, [id]);
+  return <>{value}</>;
 }

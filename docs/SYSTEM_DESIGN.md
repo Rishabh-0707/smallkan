@@ -41,3 +41,5 @@ The initial engine contract covers deck loading, transport, control parameters, 
 Future accounts, synchronization and asynchronous inference can use a stateless Spring Boot service, PostgreSQL, Redis, S3 and SQS. The transactional outbox, explicit opt-in and rights checks precede any uploads. The full requirements and feature matrix retain the proposed production and deployment architecture.
 
 Analysis workers now support request-scoped cancellation, bounded retries and cancellable backoff. The single analysis queue retains ordering during retry waits. Native analysis is terminated when its owning window navigates or the app quits.
+
+The grid module supplies common source-time/beat conversions for the UI, loop engine and sync. Manual tempo maps retain backward compatibility through optional track JSON. The diagnostics module stores bounded session observations independently of playback state and networking. Settings renders its measured counters and recent events. Device underrun reporting requires native audio support.

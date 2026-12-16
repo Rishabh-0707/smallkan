@@ -55,6 +55,24 @@ function safeTrack(t) {
       t.firstBeat >= t.duration)
   )
     throw Error("Invalid beatgrid origin");
+  if (t.tempoChanges !== undefined) {
+    if (!Array.isArray(t.tempoChanges) || t.tempoChanges.length > 64)
+      throw Error("Invalid tempo changes");
+    let previous = t.firstBeat ?? 0;
+    for (const point of t.tempoChanges) {
+      if (
+        !point ||
+        !Number.isFinite(point.time) ||
+        point.time <= previous ||
+        point.time >= t.duration ||
+        !Number.isFinite(point.bpm) ||
+        point.bpm < 30 ||
+        point.bpm > 300
+      )
+        throw Error("Invalid tempo change");
+      previous = point.time;
+    }
+  }
   if (
     t.job &&
     (![
@@ -83,6 +101,7 @@ function safeTrack(t) {
               : undefined,
         }
       : undefined,
+    tempoChanges: t.tempoChanges?.map((p) => ({ time: p.time, bpm: p.bpm })),
     id: t.id,
     title: t.title,
     artist: t.artist,

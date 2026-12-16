@@ -1,3 +1,4 @@
+import { validateTempoChanges } from "../../../packages/audio-engine/grid";
 import { create } from "zustand";
 import {
   WebAudioEngine,
@@ -191,12 +192,14 @@ export async function correct(
   bpm: number,
   key: string | null,
   firstBeat: number | null = t.firstBeat,
+  tempoChanges: Track["tempoChanges"] = t.tempoChanges,
 ) {
   if (
     firstBeat !== null &&
     (!Number.isFinite(firstBeat) || firstBeat < 0 || firstBeat >= t.duration)
   )
     throw Error("First beat must be inside the track");
+  validateTempoChanges(tempoChanges, t.duration, firstBeat ?? 0);
   t = state().tracks.find((row) => row.id === t.id) ?? t;
   if (!(bpm >= 30 && bpm <= 300)) throw Error("BPM must be between 30 and 300");
   let edited: Track = {
@@ -205,6 +208,7 @@ export async function correct(
     key,
     status: "Manual",
     firstBeat,
+    tempoChanges,
   };
   if (t.source === "practice")
     save("correction." + t.id, {
@@ -212,6 +216,7 @@ export async function correct(
       key,
       status: "Manual",
       firstBeat: edited.firstBeat,
+      tempoChanges,
     });
   else
     edited = await mutateTrack(t.id, (current) => ({
@@ -220,6 +225,7 @@ export async function correct(
       key,
       status: "Manual",
       firstBeat,
+      tempoChanges,
     }));
   upsert(edited);
 }

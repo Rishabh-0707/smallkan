@@ -15,3 +15,5 @@ The master specification and feature matrix retain the full set of requested fea
 | F · Performance ecosystem | Multitrack and retrospective capture, replay, visuals, lighting, requests, collaboration and authorized providers | Routing and event history, device tests, permission checks and per-provider licensing |
 
 Track-specific constant-tempo beatgrid editing, explicit job retry, cancellation, automatic worker retry backoff and a two-minute transport soak are complete. The next release gate is benchmarking imports and repeated transitions during sustained playback on the founder's target laptop. Improve unrelated future modules only after the first-mix workflow is repeatable.
+
+Manual dynamic tempo maps and software interruption diagnostics now cover the next local reliability step. Remaining work includes automatic tempo-change detection, continuous tempo-following and warping, native device underrun reporting, and device-level full-set listening and soak tests. Fixed-tempo approved blends remain available.

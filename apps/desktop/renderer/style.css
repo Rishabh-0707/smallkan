@@ -1646,3 +1646,20 @@ dialog .section-head {
     display: none;
   }
 }
+
+.tempo-change input {
+  width: 34%;
+  min-width: 0;
+}
+.tempo-change {
+  margin: 8px 0;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  min-width: 0;
+}
+fieldset small {
+  display: block;
+  margin-bottom: 8px;
+}

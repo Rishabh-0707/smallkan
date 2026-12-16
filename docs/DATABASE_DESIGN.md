@@ -15,3 +15,7 @@ Track JSON now optionally contains a job object with state, attempts and a bound
 ## Cancellation and retry metadata
 
 Job state now also supports RETRY_WAIT and CANCELLED. RETRY_WAIT stores nextRetryAt as a diagnostic wall-clock timestamp. Attempt counts increase only when an attempt begins. Backoff uses cancellable timers, while playback remains on AudioContext time. Each explicit run permits three worker attempts. Queue entries carry an in-memory request token and AbortController. The native cancellation endpoint matches the active request token before terminating its child. Updates check cancellation inside the serialized metadata mutation, preserving manual corrections and rejecting late results. Reopening marks interrupted pending, running and waiting jobs failed. Cancelled records are retained. No SQL migration is required for these additive JSON fields.
+
+## Dynamic tempo maps
+
+Track JSON optionally contains tempoChanges, an ordered array of at most 64 source-time/BPM points. BPM is bounded to 30–300, and times must increase strictly after firstBeat (zero when unknown) and before duration. The main process validates every local-track update. Base BPM and firstBeat supply the original grid before the first change. Beat count integrates each segment without resetting phase. Missing arrays preserve existing constant-grid behavior. Manual maps and metadata are committed together and retained by analysis retry.

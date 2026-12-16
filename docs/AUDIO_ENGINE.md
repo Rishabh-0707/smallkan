@@ -1,0 +1,27 @@
+# The audio engine
+
+A sample is one measurement of air pressure. A sample rate of 48 kHz means 48,000 measurements per second per channel. Decoding expands a compressed file into a PCM buffer. The device renders small blocks from a connected graph. Smaller blocks can reduce latency but give the device less time to finish each block. Use system output settings to select a device.
+
+## Signal path
+
+Deck buffer → channel trim → low shelf → mid peaking EQ → high shelf → high-pass → low-pass → dry signal plus parallel delay and convolution sends → channel volume → channel analyser → crossfader → master bus.
+
+Synthesized pad buffers feed individual gains into the master bus. A high-ratio dynamics compressor provides basic peak control. The master gain feeds the speaker analyser, output and recording destination. Headphone cue buses, multitrack taps and true-peak brickwall limiting remain planned. A recording contains the post-master mix, including pads and effects.
+
+A gain of 1 preserves amplitude, and doubling amplitude adds roughly 6 dB. Start at moderate output volume. Low EQ changes the kick and bass, Mid changes much of the body, and High changes air and cymbals. The bipolar filter removes highs as it moves left and removes lows as it moves right. Parameters approach their new values over milliseconds. Transport source replacement still needs click testing.
+
+## Transport
+
+A deck stores a source offset, the time of its last start or rate change, a playback rate and optional loop bounds. Its position advances by elapsed audio-context time multiplied by the rate. Pause captures the current offset. Seek creates a fresh buffer source at the requested position. Native buffer-source looping wraps inside the selected region. Hot cues store source seconds. Rate changes preserve the current cursor but change pitch. Key lock needs a separate time stretcher.
+
+The crossfader uses cosine for A and sine for B over a quarter circle. Their squared gains sum to one. Identical correlated tracks can still sum louder at the centre. The limiter, headroom and actual meters help manage this.
+
+## Clock and grids
+
+A beat lasts 60/BPM seconds. A 4/4 bar lasts 240/BPM seconds. Sixteen sequencer steps cover one bar. The first playing deck sets the master tempo and origin when transport is idle. A 24 ms timer fills a roughly 95 ms scheduling horizon. Each sound starts at a specified AudioContext time. The timer wakes the scheduler and the audio device determines playback time.
+
+Sync matches a track playback rate to a playing reference deck, or the master tempo when the other deck is paused. With two known grid origins, it also aligns fractional beat phase at the instant of sync. Re-sync after seeking or a delayed manual start. Constant-tempo projected beat markers assume regular time. Browser estimates without a grid origin use a provisional zero origin for display. Phrase detection and dynamic beatgrids need further work.
+
+## Observe and verify
+
+Waveform detail reads decoded channel samples and the overview summarizes peaks across channels. The white playhead follows source time. The master meter reads real time-domain samples. User-interface refresh timing does not determine audio cursor position. The recorded master can be decoded and inspected for nonzero PCM in the integration test. Perceptual quality, speaker routing, long-session stability and end-to-end latency require device tests.

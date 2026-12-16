@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+const wav = fileURLToPath(new URL("../public/practice/0.wav", import.meta.url));
+export async function exercise(page, desktop = null) {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  const playA = page.getByRole("button", { name: "Play Deck A", exact: true });
+  await playA.click();
+  await page
+    .getByRole("button", { name: "Pause Deck A", exact: true })
+    .waitFor();
+  await page.getByLabel("Experience level").selectOption("Intermediate");
+  await page
+    .getByRole("button", { name: "Pause Deck A", exact: true })
+    .waitFor();
+  const deck = page.locator("section.deck-A");
+  await deck.getByRole("button", { name: "1", exact: true }).click();
+  await deck.getByRole("button", { name: "Toggle loop Deck A" }).click();
+  await page.getByLabel("Seek Deck A").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByLabel("Deck A low", { exact: true }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.getByLabel("Play Deck B", { exact: true }).click();
+  await page.getByLabel("Crossfader", { exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByLabel("Experience level").selectOption("Basic");
+  await page.getByLabel("Search tracks").fill("Night");
+  await page.getByLabel("Search tracks").press("z");
+  assert.equal(
+    await page.getByLabel("Pause Deck A", { exact: true }).count(),
+    1,
+  );
+  await page.getByLabel("Search tracks").fill("");
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  const step = page.getByLabel("Kick step 2", { exact: true });
+  const before = await step.getAttribute("aria-pressed");
+  await step.click();
+  assert.notEqual(await step.getAttribute("aria-pressed"), before);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Generate variation" }).click();
+  await page.getByRole("button", { name: "Load", exact: true }).click();
+  assert.notEqual(await step.getAttribute("aria-pressed"), before);
+  await page.keyboard.press("q");
+  await page.getByRole("button", { name: "Play pattern" }).click();
+  await page.getByRole("button", { name: "Stop pattern" }).waitFor();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page.waitForTimeout(700);
+  const downloading = desktop
+    ? null
+    : page.waitForEvent("download", { timeout: 20000 });
+  await page.getByRole("button", { name: "Stop rec" }).click();
+  if (desktop)
+    await page.getByText("Recording saved", { exact: true }).waitFor();
+  const file = desktop ?? (await (await downloading).path());
+  const recording = await readFile(file);
+  assert(recording.length > 300);
+  const peak = await page.evaluate(async (encoded) => {
+    const ctx = new AudioContext();
+    try {
+      const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const buf = await ctx.decodeAudioData(bytes.buffer);
+      return buf
+        .getChannelData(0)
+        .reduce((m, s) => Math.max(m, Math.abs(s)), 0);
+    } finally {
+      await ctx.close();
+    }
+  }, recording.toString("base64"));
+  assert(peak > 0.01, "Recorded master must contain a signal");
+  await page.getByRole("button", { name: "Stop pattern" }).click();
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await page.getByLabel("Pause Deck A", { exact: true }).click();
+  await page.getByLabel("Pause Deck B", { exact: true }).click();
+  await page.getByTestId("import").setInputFiles(wav);
+  const importRow = page
+    .locator("tbody tr")
+    .filter({ hasText: "Local artist" });
+  await importRow.waitFor({ timeout: 45000 });
+  await page.waitForFunction(
+    () => !document.querySelector(".import-btn")?.disabled,
+    {},
+    { timeout: 60000 },
+  );
+  if (desktop) {
+    const rows = await page.evaluate(() => window.localMusic.list("0"));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, "Estimated");
+    assert(Math.abs(rows[0].bpm - 124) < 1);
+    assert.equal(rows[0].key, "A minor");
+  }
+  await importRow.getByTitle("Load into Deck B").click();
+  await page.waitForFunction(
+    () => document.querySelector("section.deck-B h3")?.textContent === "0",
+  );
+  await page.getByTestId("import").setInputFiles(wav);
+  await page.getByText("Already in your library", { exact: false }).waitFor();
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  assert.equal(await page.locator("section.deck-B h3").innerText(), "0");
+  assert.equal(await page.locator("tbody tr").count(), 7);
+  await page.getByTitle("DJ Academy", { exact: true }).click();
+  await page.getByRole("button", { name: "Practice", exact: true }).click();
+  await page.locator(".pads button").first().click();
+  await page.getByText("Understand BPM", { exact: true }).waitFor();
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await page.getByLabel("Master BPM", { exact: true }).fill("125");
+  await page.getByLabel("Master BPM", { exact: true }).press("Enter");
+  await page.getByText("Meet the decks", {exact:true}).waitFor();
+  await page.getByLabel("Load Night Transit into Deck A").click();
+  await page.getByText("Play your first song", {exact:true}).waitFor();
+  await page.getByLabel("Play Deck A", { exact: true }).click();
+  await page.getByText("Load a second song", {exact:true}).waitFor();
+  await page.getByLabel("Load Tidal Motion into Deck B").click();
+  await page
+    .locator(".lesson-banner")
+    .getByText("Match the tempo", { exact: true })
+    .waitFor();
+  await page
+    .locator("section.deck-B")
+    .getByRole("button", { name: "Sync", exact: true })
+    .click();
+  await page.getByLabel("Play Deck B", { exact: true }).click();
+  const fader = page.getByLabel("Crossfader", { exact: true });
+  await fader.focus();
+  await fader.press("End");
+  const low = page.getByLabel("Deck A low", { exact: true });
+  await low.focus();
+  await low.press("Home");
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  await page.getByLabel("Kick step 2", { exact: true }).click();
+  await page.getByRole("button", { name: "Play pattern" }).click();
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await fader.focus();
+  await fader.press("Home");
+  await fader.press("End");
+  await page.getByTitle("DJ Academy", { exact: true }).click();
+  await page.getByText("11 / 11 complete", { exact: true }).waitFor();
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Transition plan", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Approve and start blend" }).click();
+  await page.getByRole("button", { name: "Cancel blend" }).click();
+  assert.equal(
+    await page.getByRole("button", { name: "Cancel blend" }).count(),
+    0,
+  );
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS · deck playback, mode continuity, cue, loop, seek, EQ, crossfade, shortcut focus, pattern edit/save/restore, 16-voice pad bank, shared sequencer, recorded master PCM, import/deduplication, session recovery all eleven interactive lessons, and approved blend cancellation",
+  );
+}

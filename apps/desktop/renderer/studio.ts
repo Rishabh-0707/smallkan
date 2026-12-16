@@ -1,0 +1,439 @@
+import { create } from "zustand";
+import {
+  WebAudioEngine,
+  type ChannelControl,
+} from "../../../packages/audio-engine/engine";
+import {
+  bytesFor,
+  localTracks,
+  importFile,
+  updateTrack,
+} from "../../../packages/music-library/library";
+import {
+  deckIDs,
+  clamp,
+  type DeckID,
+  type Track,
+} from "../../../packages/music-library/types";
+import {
+  validPattern,
+  type Pattern,
+  generate,
+} from "../../../packages/beat-engine/pattern";
+import { transition } from "../../../packages/intelligence/rules";
+export const audio = new WebAudioEngine();
+export type View =
+  "Mix Studio" | "Music Library" | "Beat Lab" | "FX Studio" | "DJ Academy";
+export type Level = "Basic" | "Intermediate" | "Advanced";
+export type Dialog =
+  "settings" | "shortcuts" | "plan" | "catalog" | "edit" | null;
+function readSaved<T>(key: string, def: T): T {
+  try {
+    return JSON.parse(localStorage.getItem("smallkan." + key) ?? "null") ?? def;
+  } catch {
+    return def;
+  }
+}
+export function save(k: string, v: unknown) {
+  localStorage.setItem("smallkan." + k, JSON.stringify(v));
+}
+const initial = readSaved("session", {
+  A: "practice-0",
+  B: "practice-1",
+  cross: 0.5,
+  master: 0.8,
+  bpm: 124,
+});
+const saved = readSaved<Pattern | null>("pattern", null);
+if (validPattern(saved)) audio.pattern = saved;
+export const lessons = [
+  [
+    "Feel the beat",
+    "Strike the Kick pad in Beat Lab. Each hit can mark one pulse.",
+    "pad",
+  ],
+  [
+    "Understand BPM",
+    "Change Master BPM. A higher value shortens the time between beats.",
+    "bpm",
+  ],
+  [
+    "Meet the decks",
+    "Load a track into Deck A using its A button in the library. Each deck holds its own song.",
+    "loadA",
+  ],
+  [
+    "Play your first song",
+    "Start Deck A. Follow the playhead and listen for the pulse.",
+    "playA",
+  ],
+  [
+    "Load a second song",
+    "Choose a different track and load Deck B. Deck A keeps its place.",
+    "loadB",
+  ],
+  [
+    "Match the tempo",
+    "With Deck A playing, press Sync on Deck B. Its playback speed follows A.",
+    "syncB",
+  ],
+  [
+    "Blend the channels",
+    "Play both decks, then move the crossfader past the centre toward B.",
+    "blend",
+  ],
+  [
+    "Shape the bass",
+    "Turn the Low EQ on Deck A down. Listen to how the kick and bass recede.",
+    "eq",
+  ],
+  [
+    "Write a drum pattern",
+    "In Beat Lab, toggle a step in the sequencer. Each column is a sixteenth note.",
+    "pattern",
+  ],
+  [
+    "Layer a live beat",
+    "With a deck playing, start the sequencer. Its pattern repeats every four beats.",
+    "layer",
+  ],
+  [
+    "Complete your first mix",
+    "With two different tracks playing and the sequencer running, fade fully to B.",
+    "finish",
+  ],
+] as const;
+interface State {
+  rev: number;
+  tracks: Track[];
+  view: View;
+  level: Level;
+  assist: "Manual" | "Learning" | "Assisted" | "Semi-automatic";
+  dialog: Dialog;
+  edit: Track | null;
+  fav: string[];
+  notice: string;
+  importing: boolean;
+  master: number;
+  lesson: number;
+  learning: boolean;
+  copilot: boolean;
+  transitioning: boolean;
+  activePad: number;
+  ready: boolean;
+}
+export const useStudio = create<State>(() => ({
+  rev: 0,
+  tracks: [],
+  view: "Mix Studio",
+  level: readSaved("level", "Basic"),
+  assist: readSaved("assist", "Learning"),
+  dialog: null,
+  edit: null,
+  fav: readSaved("favourites", []),
+  notice: "",
+  importing: false,
+  master: clamp(initial.master, 0, 1),
+  lesson: clamp(readSaved("lesson", 0), 0, 11),
+  learning: false,
+  copilot: true,
+  transitioning: false,
+  activePad: -1,
+  ready: false,
+}));
+export const state = useStudio.getState,
+  patch = useStudio.setState;
+export const refresh = () => patch((s) => ({ rev: s.rev + 1 }));
+audio.onTransportEnd = refresh;
+let flash: ReturnType<typeof setTimeout>,
+  padTimer: ReturnType<typeof setTimeout>,
+  fade: ReturnType<typeof setInterval> | undefined;
+export function notify(notice: string) {
+  patch({ notice });
+  clearTimeout(flash);
+  flash = setTimeout(() => patch({ notice: "" }), 4500);
+}
+function snapshot() {
+  save("session", {
+    A: audio.channels.A.track?.id,
+    B: audio.channels.B.track?.id,
+    cross: audio.cross,
+    master: state().master,
+    bpm: audio.tempo,
+  });
+}
+export function note(event: string) {
+  if (state().learning && lessons[state().lesson]?.[2] === event) {
+    const next = state().lesson + 1;
+    patch({ lesson: next, learning: next < lessons.length });
+    save("lesson", next);
+    notify(
+      next === 11
+        ? "First guided mix complete"
+        : "Exercise complete · " + lessons[next][0],
+    );
+  }
+}
+function upsert(t: Track) {
+  patch((s) => ({
+    tracks: s.tracks.some((x) => x.id === t.id)
+      ? s.tracks.map((x) => (x.id === t.id ? t : x))
+      : [...s.tracks, t],
+  }));
+  for (const id of deckIDs)
+    if (audio.channels[id].track?.id === t.id) audio.channels[id].track = t;
+  refresh();
+}
+export async function correct(t: Track, bpm: number, key: string | null) {
+  if (!(bpm >= 30 && bpm <= 300)) throw Error("BPM must be between 30 and 300");
+  const edited: Track = {
+    ...t,
+    bpm,
+    key,
+    status: "Manual",
+    firstBeat: t.bpm === bpm ? t.firstBeat : null,
+  };
+  if (t.source === "practice")
+    save("correction." + t.id, {
+      bpm,
+      key,
+      status: "Manual",
+      firstBeat: edited.firstBeat,
+    });
+  else await updateTrack(edited);
+  upsert(edited);
+}
+export async function loadDeck(id: DeckID, t: Track, remember = true) {
+  cancelFade();
+  try {
+    if (await audio.load(id, t, () => bytesFor(t))) {
+      const ch = audio.channels[id];
+      const cues = readSaved<(number | null)[]>("cues." + t.id, []);
+      if (cues.length === 4) ch.cues = cues;
+      if (remember) {
+        snapshot();
+        note("load" + id);
+      }
+      refresh();
+    }
+  } catch (e) {
+    notify("Cannot load " + t.title + " · " + message(e));
+  }
+}
+export async function boot() {
+  try {
+    const res = await fetch("./practice/catalog.json");
+    if (!res.ok) throw Error("Practice library unavailable");
+    const originals: Track[] = (await res.json()).map((t: Track) => ({
+      ...t,
+      ...readSaved("correction." + t.id, {}),
+    }));
+    let local: Track[] = [];
+    try {
+      local = await localTracks();
+      for (const t of local)
+        if (t.status === "Running") {
+          t.status = "Unavailable";
+          await updateTrack(t);
+        }
+    } catch (e) {
+      notify(message(e));
+    }
+    const tracks = [...originals, ...local];
+    patch({ tracks });
+    await Promise.all(
+      deckIDs.map((id, i) =>
+        loadDeck(
+          id,
+          tracks.find((t) => t.id === initial[id]) ?? originals[i],
+          false,
+        ),
+      ),
+    );
+    audio.mix(initial.cross);
+    audio.volume(state().master);
+    audio.setTempo(initial.bpm);
+    patch({ ready: true });
+    refresh();
+  } catch (e) {
+    notify(message(e));
+  }
+}
+export const message = (e: unknown) =>
+  e instanceof Error ? e.message : String(e);
+export async function importFiles(files: File[]) {
+  if (state().importing || !files.length) return;
+  patch({ importing: true });
+  const results: string[] = [];
+  try {
+    for (const f of files) {
+      try {
+        results.push(await importFile(f, audio.ctx, state().tracks, upsert));
+      } catch (e) {
+        results.push(f.name + " · " + message(e));
+      }
+    }
+  } finally {
+    patch({ importing: false });
+    notify(results.join(" · "));
+  }
+}
+export function setLevel(level: Level) {
+  patch({ level });
+  save("level", level);
+}
+export function setAssist(assist: State["assist"]) {
+  cancelFade();
+  patch({ assist });
+  save("assist", assist);
+}
+export function favorite(id: string) {
+  const fav = state().fav.includes(id)
+    ? state().fav.filter((x) => x !== id)
+    : [...state().fav, id];
+  patch({ fav });
+  save("favourites", fav);
+}
+export function cancelFade() {
+  clearInterval(fade);
+  if (state().transitioning) patch({ transitioning: false });
+}
+type Command =
+  | { type: "play" | "sync" | "cue"; id: DeckID }
+  | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
+  | { type: "control"; id: DeckID; control: ChannelControl; value: number }
+  | { type: "cross" | "master" | "bpm" | "pad"; value: number }
+  | { type: "sequence" };
+export async function command(c: Command) {
+  try {
+    if ("value" in c && !Number.isFinite(c.value))
+      throw Error("Invalid control value");
+    switch (c.type) {
+      case "play":
+        cancelFade();
+        await audio.toggle(c.id);
+        if (audio.channels[c.id].playing) note("play" + c.id);
+        break;
+      case "seek":
+        cancelFade();
+        audio.seek(c.id, c.value);
+        break;
+      case "cue":
+        cancelFade();
+        audio.channels[c.id].pause();
+        audio.seek(c.id, audio.channels[c.id].cues[0] ?? 0);
+        break;
+      case "sync":
+        cancelFade();
+        if (!audio.sync(c.id))
+          notify(
+            "Set a BPM for this track and keep the tempo change within 25%.",
+          );
+        else if (c.id === "B" && audio.channels.A.playing) note("syncB");
+        break;
+      case "loop":
+        cancelFade();
+        audio.channels[c.id].setLoop(c.value);
+        break;
+      case "hot": {
+        cancelFade();
+        if (!Number.isInteger(c.value) || c.value < 0 || c.value > 3) return;
+        const ch = audio.channels[c.id];
+        const t = ch.cues[c.value];
+        if (t !== null) ch.seek(t);
+        else ch.cues[c.value] = ch.at;
+        save("cues." + ch.track?.id, ch.cues);
+        break;
+      }
+      case "control":
+        cancelFade();
+        audio.set(c.id, c.control, c.value);
+        if (c.id === "A" && c.control === "low" && c.value < -1) note("eq");
+        break;
+      case "cross":
+        cancelFade();
+        audio.mix(c.value);
+        if (
+          audio.channels.A.playing &&
+          audio.channels.B.playing &&
+          audio.channels.A.track?.id !== audio.channels.B.track?.id
+        ) {
+          if (c.value > 0.55) note("blend");
+          if (c.value > 0.97 && audio.sequence) note("finish");
+        }
+        snapshot();
+        break;
+      case "master":
+        patch({ master: clamp(c.value, 0, 1) });
+        audio.volume(c.value);
+        snapshot();
+        break;
+      case "bpm":
+        cancelFade();
+        audio.setTempo(c.value);
+        note("bpm");
+        snapshot();
+        break;
+      case "pad":
+        if (!Number.isInteger(c.value) || c.value < 0 || c.value > 15) return;
+        await audio.pad(c.value);
+        patch({ activePad: c.value });
+        clearTimeout(padTimer);
+        padTimer = setTimeout(() => patch({ activePad: -1 }), 120);
+        if (c.value === 0) note("pad");
+        break;
+      case "sequence":
+        await audio.sequenceToggle();
+        if (
+          audio.sequence &&
+          (audio.channels.A.playing || audio.channels.B.playing)
+        )
+          note("layer");
+        break;
+    }
+    refresh();
+  } catch (e) {
+    notify(message(e));
+  }
+}
+export function preset(genre: string, seed?: number) {
+  audio.pattern = generate(genre, seed);
+  refresh();
+}
+export async function applyTransition() {
+  const a = audio.channels.A,
+    b = audio.channels.B;
+  if (!a.track || !b.track || !a.playing || state().assist === "Manual")
+    return notify("Play Deck A and enable assistance to start the blend.");
+  const plan = transition(a.track, b.track, a.settings.rate);
+  if (!plan) return notify("These tempos exceed the sync range.");
+  cancelFade();
+  audio.sync("B");
+  if (!b.playing) await audio.toggle("B");
+  patch({ dialog: null, transitioning: true });
+  const start = audio.ctx.currentTime,
+    from = audio.cross;
+  fade = setInterval(() => {
+    const f = clamp((audio.ctx.currentTime - start) / plan.seconds, 0, 1);
+    audio.mix(from + (1 - from) * f);
+    refresh();
+    if (f === 1) {
+      cancelFade();
+      snapshot();
+      notify("Transition complete · Deck B is live");
+    }
+  }, 22);
+}
+export function setPattern(p: Pattern) {
+  if (validPattern(p)) {
+    audio.pattern = p;
+    refresh();
+  }
+}
+export function restorePattern() {
+  const p = readSaved<Pattern | null>("pattern", null);
+  if (validPattern(p)) {
+    setPattern(p);
+    notify("Saved pattern loaded");
+  } else notify("Save a pattern first");
+}

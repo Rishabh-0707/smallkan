@@ -1,0 +1,18 @@
+# Development and device verification
+
+Use the commands in README.md. The production build type-checks strict TypeScript and bundles local assets. The browser integration script serves dist on a temporary loopback port. Electron tests use a fresh user-data directory and close their own application window. For a reproducible original practice pack, install the analysis requirements and Pillow, then run python scripts/compose.py. The checked-in assets require no generator at runtime.
+
+## Manual listening pass
+
+1. Select laptop speakers or headphones in system settings. Start at a comfortable volume. Load Night Transit on A and Tidal Motion on B.
+2. Isolate A, then B, then the centre. Confirm you hear the intended track at each extreme and both in the centre. Pause and resume each deck independently.
+3. Seek on the overview and detail waveforms. Check that the playhead, elapsed time and sound agree. Listen for clicks while seeking repeatedly.
+4. Turn each EQ band down, open channel volume controls and sweep the filter. In FX Studio turn the echo and reverb sends up and down. Check that each control audibly affects its own channel.
+5. Establish a cue, seek away and trigger it. Loop four beats, halve/double the loop, and release it. Verify repeat timing by ear.
+6. Play A, start B and sync B. Listen to both kick drums. Change tempo, re-sync, and compare the beat at the beginning and end of each song. Listen for the pitch change.
+7. Trigger all sixteen pads. Play and edit the sequencer over a song. Try mute, solo, instrument volume, pattern generation and recovery after save.
+8. Switch experience modes and workspaces during playback. Approve a transition, take over its fader halfway, and verify control returns immediately.
+9. Record both decks with percussion. Stop, save and listen to the exported mix. Compare its balance to live playback.
+10. Disconnect networking after installing dependencies. Reopen the app, import an authorized file, correct metadata, practice a lesson and restore saved settings. Repeat with Python unavailable.
+
+Record the operating system, audio device, sample rate, track IDs, action and observed result for failures. Speaker playback, audible artifacts, real device latency and long sessions need human verification. Automated signal tests do not measure audience response or artistic quality.

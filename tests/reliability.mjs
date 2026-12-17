@@ -15,6 +15,14 @@ const bundle = await mkdtemp(join(tmpdir(), "smallkan-soak-"));
 let browser;
 let deadline;
 try {
+  await mkdir("test-results", { recursive: true });
+  await Promise.all(
+    [
+      "reliability.json",
+      "reliability-failure.json",
+      "reliability-progress.json",
+    ].map((name) => rm("test-results/" + name, { force: true })),
+  );
   // Serve an immutable bundle without a development client or live reload.
   await build({
     configFile: false,
@@ -74,8 +82,6 @@ try {
     events.push({ type: "navigation", url: frame.url() }),
   );
   page.on("crash", () => events.push({ type: "crash" }));
-  await mkdir("test-results", { recursive: true });
-  await rm("test-results/reliability.json", { force: true });
   await page.exposeFunction("reportReliability", async (report) => {
     latest = report;
     await writeFile(
@@ -154,6 +160,76 @@ try {
       }
       if (engine.channels.A.track.id !== "new")
         throw Error("Failed load discarded previous track");
+      // Cancellation must not install a decoded automatic load after takeover.
+      if (
+        await engine.load(
+          "A",
+          { ...track, id: "cancelled-auto" },
+          async () => bytes.slice(0),
+          () => false,
+        )
+      )
+        throw Error("Cancelled automatic load installed");
+      if (engine.channels.A.track.id !== "new")
+        throw Error("Cancelled automatic load replaced manual track");
+      // Real short sources emit natural endings; pause emits none.
+      engine.channels.A.pause();
+      const { QueueProgression } = await import("/engine.js");
+      const entries = [
+        { id: "q1", trackId: "q1" },
+        { id: "q2", trackId: "q2" },
+      ];
+      let starts = 0;
+      const installShort = (id) => {
+        const b = engine.ctx.createBuffer(
+          1,
+          Math.floor(engine.ctx.sampleRate * 0.15),
+          engine.ctx.sampleRate,
+        );
+        b.getChannelData(0).fill(0.1);
+        engine.channels.A.install({ ...track, id, duration: 0.15 }, b);
+      };
+      const queue = new QueueProgression({
+        next: async () => entries[0],
+        load: async (_id, item, current) => {
+          if (!current()) return false;
+          installShort(item.trackId);
+          return true;
+        },
+        consume: async (id) => {
+          if (entries[0]?.id !== id) return false;
+          entries.shift();
+          return true;
+        },
+        play: async (id, current) => {
+          await engine.toggle(id, current);
+          starts++;
+        },
+        changed: () => {},
+        notice: () => {},
+      });
+      engine.onTransportEnd = (id) => void queue.ended(id);
+      queue.arm("A");
+      installShort("initial");
+      await engine.toggle("A");
+      await engine.toggle("A");
+      await new Promise((r) => setTimeout(r, 200));
+      if (entries.length !== 2) throw Error("Pause advanced the queue");
+      await engine.toggle("A");
+      const limit = performance.now() + 4000;
+      while (queue.deck && performance.now() < limit)
+        await new Promise((r) => setTimeout(r, 25));
+      if (
+        entries.length ||
+        starts !== 2 ||
+        queue.deck !== null ||
+        engine.channels.A.playing
+      )
+        throw Error("Natural-end automatic queue progression failed");
+      engine.onTransportEnd = () => {};
+      await engine.load("A", { ...track, id: "new" }, async () =>
+        bytes.slice(0),
+      );
       for (let voice = 0; voice < 16; voice++) await engine.pad(voice);
       await engine.sequenceToggle();
       await new Promise((r) => setTimeout(r, 150));
@@ -294,6 +370,15 @@ try {
         (m, i) => m.shortBlocks - keyStart[i].shortBlocks,
       );
       const keyBlocks = keyEnd.map((m, i) => m.blocks - keyStart[i].blocks);
+      await window.reportReliability({
+        phase: "interval-complete",
+        elapsed,
+        checks,
+        signalChecks,
+        diagnostics,
+        keyShortBlocks,
+        keyBlocks,
+      });
       if (
         keyEnd.some(
           (m, i) => !m || !engine.channels[i === 0 ? "A" : "B"].keyLock,
@@ -402,9 +487,23 @@ try {
     JSON.stringify(result, null, 2),
   );
   console.log(
-    `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
+    `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
   );
 } catch (error) {
+  await mkdir("test-results", { recursive: true });
+  await writeFile(
+    "test-results/reliability-failure.json",
+    JSON.stringify(
+      {
+        requestedSeconds: soakSeconds,
+        latest,
+        events,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      null,
+      2,
+    ),
+  );
   console.error(
     "Reliability failure context",
     JSON.stringify({ latest, events }),

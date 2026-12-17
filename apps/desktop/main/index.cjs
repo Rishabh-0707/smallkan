@@ -283,7 +283,13 @@ app.whenReady().then(async () => {
     if (activeAnalysis?.requestId === requestId)
       activeAnalysis.child.kill("SIGKILL");
   });
-  rpc("exportPlaylist", async (text) => {
+  const { encodePlaylistText } = await import(
+    pathToFileURL(path.join(root, "packages/music-library/playlist-text.mjs"))
+      .href
+  );
+  rpc("exportPlaylist", async (text, format = "json") => {
+    if (!["json", "m3u", "pls"].includes(format))
+      throw Error("Unsupported playlist format");
     if (
       typeof text !== "string" ||
       Buffer.byteLength(text, "utf8") > 1024 * 1024
@@ -296,13 +302,39 @@ app.whenReady().then(async () => {
       throw Error("Invalid playlist JSON");
     }
     if (!validPlaylistExchange(data)) throw Error("Invalid playlist");
+    let output = JSON.stringify(data, null, 2);
+    if (format !== "json") {
+      if (data.playlist.rules)
+        throw Error("Text export requires a resolved smart-playlist snapshot");
+      const entries = [];
+      for (const id of data.playlist.trackIds) {
+        let reference = "smallkan:track:" + id;
+        const practice = /^practice-([0-9]{1,6})$/.exec(id);
+        const candidate = practice
+          ? path.join(root, "public/practice", practice[1] + ".wav")
+          : db.prepare("SELECT id FROM track WHERE id=?").get(id)
+            ? path.join(media, id)
+            : null;
+        if (candidate) {
+          try {
+            await fs.access(candidate);
+            reference = pathToFileURL(candidate).href;
+          } catch {
+            /* Preserve missing identity without inventing a media path. */
+          }
+        }
+        entries.push({ id, reference });
+      }
+      output = encodePlaylistText(data.playlist.name, entries, format);
+    }
+    const extension = format === "m3u" ? "m3u8" : format;
     const choice = await dialog.showSaveDialog(win, {
       title: "Save playlist",
-      defaultPath: "smallkan-playlist.json",
-      filters: [{ name: "smallkan playlist", extensions: ["json"] }],
+      defaultPath: "smallkan-playlist." + extension,
+      filters: [{ name: "smallkan playlist", extensions: [extension] }],
     });
     if (choice.canceled || !choice.filePath) return false;
-    await fs.writeFile(choice.filePath, JSON.stringify(data, null, 2), "utf8");
+    await fs.writeFile(choice.filePath, output, "utf8");
     return true;
   });
   rpc("exportRecording", async (bytes, extension) => {

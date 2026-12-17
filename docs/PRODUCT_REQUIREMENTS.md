@@ -2508,8 +2508,12 @@ Start by inspecting the repository, then proceed with actual implementation.
 
 ## Implemented increment · local set preparation
 
-Ordered local playlists, a manually consumed next-track queue, and latest distinct playback-start history now have working library controls and restart persistence. Bounded revisioned documents preserve existing media through schema upgrades. The complete original product scope above remains applicable. Smart playlists and versioned JSON exchange are implemented in the increment below. Automatic set progression and session replay remain planned.
+Ordered local playlists, a manually consumed next-track queue, and latest distinct playback-start history now have working library controls and restart persistence. Bounded revisioned documents preserve existing media through schema upgrades. The complete original product scope above remains applicable. Smart playlists and versioned JSON exchange are implemented in the increment below. Natural-end queue progression is implemented below; intelligent automatic transitions and session replay remain planned.
 
 ## Implemented increment · smart playlists and exchange
 
-Saved smart-playlist rules select real local/practice metadata and favorites using bounded AND filters, ordering and limits. Versioned smallkan JSON imports/exports manual ordered references or smart rules, retaining missing media references and generating fresh playlist identities. Third-party playlist formats, automatic set progression and session replay remain future work. The full product scope above is preserved.
+Saved smart-playlist rules select real local/practice metadata and favorites using bounded AND filters, ordering and limits. Versioned smallkan JSON imports/exports manual ordered references or smart rules, retaining missing media references and generating fresh playlist identities. M3U/PLS local-file exchange and natural-end queue progression are implemented below. Other formats, intelligent automatic transitions and session replay remain future work. The full product scope above is preserved.
+
+## Implemented increment · queue progression and text playlists
+
+One transient deck owner can automatically load, consume and play the exact saved queue head on natural ending. Failure, empty queues and manual takeover stop progression safely; restart keeps it off. Bounded M3U/M3U8 and PLS import/export supports local-file references, explicit media resolution and stable identities. Desktop exports real media URLs; browser exports identity references. Text formats snapshot smart results. This increment preserves the full scope above; gapless/native scheduling, intelligent automix, streaming formats and session replay remain future work.

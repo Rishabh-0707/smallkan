@@ -308,8 +308,8 @@ class Channel {
       if (this.source === node) {
         this.source = null;
         this.offset = this.buffer?.duration ?? 0;
-        this.notifyEnd();
         this.keyTail = setTimeout(() => this.retireKeyNode(), 500);
+        this.notifyEnd();
       }
     };
     this.scheduleFollowing();
@@ -371,8 +371,9 @@ export interface AudioEngine {
     id: DeckID,
     t: Track,
     read: () => Promise<ArrayBuffer>,
+    accept?: () => boolean,
   ) => Promise<boolean>;
-  toggle: (id: DeckID) => Promise<void>;
+  toggle: (id: DeckID, accept?: () => boolean) => Promise<void>;
   seek: (id: DeckID, s: number) => void;
   set: (id: DeckID, c: ChannelControl, v: number) => void;
   mix: (x: number) => void;
@@ -382,7 +383,7 @@ export interface AudioEngine {
   pad: (v: number) => Promise<void>;
 }
 export class WebAudioEngine implements AudioEngine {
-  onTransportEnd = () => {};
+  onTransportEnd: (id: DeckID, track: Track | null) => void = () => {};
   onTrackStarted: (id: DeckID, track: Track) => void = () => {};
   onFollowError: (reason: string) => void = () => {};
   onKeyLockError: (reason: string) => void = () => {};
@@ -446,7 +447,7 @@ export class WebAudioEngine implements AudioEngine {
         ctx,
         this.bus,
         impulse,
-        () => this.onTransportEnd(),
+        () => this.onTransportEnd("A", this.channels.A.track),
         (ms) => this.diagnostics.followLate(ms),
         (reason) => this.onFollowError(reason),
         (reason) => this.onKeyLockError(reason),
@@ -455,7 +456,7 @@ export class WebAudioEngine implements AudioEngine {
         ctx,
         this.bus,
         impulse,
-        () => this.onTransportEnd(),
+        () => this.onTransportEnd("B", this.channels.B.track),
         (ms) => this.diagnostics.followLate(ms),
         (reason) => this.onFollowError(reason),
         (reason) => this.onKeyLockError(reason),
@@ -497,11 +498,17 @@ export class WebAudioEngine implements AudioEngine {
       300,
     );
   }
-  async load(id: DeckID, t: Track, read: () => Promise<ArrayBuffer>) {
+  async load(
+    id: DeckID,
+    t: Track,
+    read: () => Promise<ArrayBuffer>,
+    accept: () => boolean = () => true,
+  ) {
     const ch = this.channels[id],
       rev = ++ch.revision;
     const buffer = await this.ctx.decodeAudioData(await read());
-    if (ch.revision !== rev) return false;
+    if (ch.revision !== rev || !accept() || this.ctx.state === "closed")
+      return false;
     ch.install(t, buffer);
     return true;
   }
@@ -512,8 +519,9 @@ export class WebAudioEngine implements AudioEngine {
     if (ch.keyLockRevision !== revision || this.ctx.state === "closed") return;
     ch.setKeyLock(on);
   }
-  async toggle(id: DeckID) {
+  async toggle(id: DeckID, accept: () => boolean = () => true) {
     await this.ctx.resume();
+    if (!accept()) return;
     const ch = this.channels[id];
     if (ch.playing) ch.pause();
     else {

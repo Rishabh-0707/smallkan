@@ -28,7 +28,11 @@ export class AudioDiagnostics {
       this.add(
         "clock",
         wall,
-        "Audio clock advanced less than half of elapsed wall time",
+        "Audio clock advanced less than half of elapsed wall time · wall " +
+          elapsed.toFixed(1) +
+          " ms, audio " +
+          ((audio - last.audio) * 1000).toFixed(1) +
+          " ms",
       );
     }
     this.stalling = stalled;

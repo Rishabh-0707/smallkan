@@ -1726,3 +1726,21 @@ fieldset small {
   margin: 0;
   padding: 4px 0;
 }
+
+.playlist-draft {
+  flex-basis: 100%;
+  padding: 12px;
+  background: #22252a;
+  border: 1px solid #414651;
+  border-radius: 6px;
+}
+.playlist-draft ul {
+  max-height: 140px;
+  overflow: auto;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.playlist-draft p {
+  color: #aaa9b9;
+  font-size: 12px;
+}

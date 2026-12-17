@@ -83,6 +83,11 @@ export function reducePreparation(
           : [...data.queue, action.item],
       };
       break;
+    case "consumeHead":
+      if (data.queue[0]?.id !== action.id)
+        throw Error("Queue changed before automatic playback. Entry retained.");
+      result = { ...data, queue: data.queue.slice(1) };
+      break;
     case "dequeue":
       result = { ...data, queue: data.queue.filter((q) => q.id !== action.id) };
       break;

@@ -47,5 +47,6 @@ export type PreparationAction =
   | { type: "move"; id: string; trackId: string; direction: -1 | 1 }
   | { type: "enqueue"; item: QueueItem }
   | { type: "dequeue"; id: string }
+  | { type: "consumeHead"; id: string }
   | { type: "moveQueue"; id: string; direction: -1 | 1 }
   | { type: "played"; event: PlayEvent };

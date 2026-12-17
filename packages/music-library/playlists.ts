@@ -1,3 +1,4 @@
+import { encodePlaylistText } from "./playlist-text.mjs";
 import type { Track } from "./types";
 import type {
   Playlist,
@@ -77,15 +78,41 @@ export function decodePlaylist(text: string, id: string): Playlist {
     throw Error("Unsupported or invalid smallkan playlist");
   return { id, ...data.playlist };
 }
-export async function exportPlaylist(playlist: Playlist): Promise<boolean> {
-  const text = encodePlaylist(playlist);
-  if (window.localMusic) return window.localMusic.exportPlaylist(text);
+export async function exportPlaylist(
+  playlist: Playlist,
+  format: "json" | "m3u" | "pls" = "json",
+  tracks: Track[] = [],
+  favorites: string[] = [],
+): Promise<boolean> {
+  const snapshot =
+    format === "json"
+      ? playlist
+      : {
+          id: playlist.id,
+          name: playlist.name,
+          trackIds: playlistTrackIds(playlist, tracks, favorites),
+        };
+  const text = encodePlaylist(snapshot);
+  if (window.localMusic) return window.localMusic.exportPlaylist(text, format);
+  const output =
+    format === "json"
+      ? text
+      : encodePlaylistText(
+          snapshot.name,
+          snapshot.trackIds.map((id) => ({
+            id,
+            reference: "smallkan:track:" + id,
+          })),
+          format,
+        );
   const url = URL.createObjectURL(
-    new Blob([text], { type: "application/json" }),
+    new Blob([output], {
+      type: format === "json" ? "application/json" : "text/plain;charset=utf-8",
+    }),
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = "smallkan-playlist.json";
+  link.download = "smallkan-playlist." + (format === "m3u" ? "m3u8" : format);
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;

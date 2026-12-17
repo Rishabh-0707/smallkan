@@ -79,6 +79,7 @@ describe("measured audio diagnostics", () => {
     d.sample(1900, 1.6, "running", true);
     d.sample(2200, 1.6, "running", true);
     expect(d.clockStalls).toBe(1);
+    expect(d.events[0].detail).toContain("wall 300.0 ms, audio 0.0 ms");
     d.sample(2500, 1.9, "running", true);
     d.sample(2800, 1.9, "running", true);
     expect(d.clockStalls).toBe(2);

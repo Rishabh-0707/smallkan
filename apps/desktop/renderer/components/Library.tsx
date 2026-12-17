@@ -1,8 +1,8 @@
+import { PlaylistImport } from "./PlaylistImport";
 import { SmartPlaylist } from "./SmartPlaylist";
 import {
   playlistTrackIds,
   defaultRules,
-  decodePlaylist,
   exportPlaylist,
 } from "../../../../packages/music-library/playlists";
 import { useEffect, useRef, useState } from "react";
@@ -25,6 +25,7 @@ import {
   cancelFade,
   changePreparation,
   loadNext,
+  queueProgression,
   favorite,
   importFiles,
   lessons,
@@ -76,12 +77,14 @@ export function Library({ full = false }: { full?: boolean }) {
     fav = useStudio((s) => s.fav),
     prep = useStudio((s) => s.preparation),
     ready = useStudio((s) => s.prepReady),
-    queueLoading = useStudio((s) => s.queueLoading);
-  const playlistFile = useRef<HTMLInputElement>(null);
+    queueLoading = useStudio((s) => s.queueLoading),
+    autoQueue = useStudio((s) => s.autoQueue),
+    autoQueueBusy = useStudio((s) => s.autoQueueBusy);
   useStudio((s) => s.rev);
   const [q, setQ] = useState(""),
     [tab, setTab] = useState("All tracks"),
     [name, setName] = useState(""),
+    [exportFormat, setExportFormat] = useState<"json" | "m3u" | "pls">("json"),
     [sort, setSort] = useState(false),
     [filtered, setFiltered] = useState<string[] | null>(null);
   useEffect(() => {
@@ -175,46 +178,14 @@ export function Library({ full = false }: { full?: boolean }) {
           />
         </label>
       </div>
-      <input
-        ref={playlistFile}
-        data-testid="playlist-import"
-        type="file"
-        accept=".json,application/json"
-        hidden
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (!file) return;
-          try {
-            if (file.size > 1024 * 1024) throw Error("Playlist exceeds 1 MiB");
-            const playlist = decodePlaylist(
-              await file.text(),
-              crypto.randomUUID(),
-            );
-            if (await changePreparation({ type: "create", playlist })) {
-              setTab(playlist.id);
-              setName("");
-              const missing = playlist.trackIds.filter(
-                (id) => !byId.has(id),
-              ).length;
-              notify(
-                "Playlist imported" +
-                  (missing
-                    ? ` · ${missing} unavailable references retained`
-                    : ""),
-              );
-            }
-          } catch (error) {
-            notify(
-              error instanceof Error ? error.message : "Cannot import playlist",
-            );
-          }
-        }}
-      />
       <div className="collection-tools">
-        <button disabled={!ready} onClick={() => playlistFile.current?.click()}>
-          Import playlist
-        </button>
+        <PlaylistImport
+          ready={ready}
+          onImported={(id) => {
+            setTab(id);
+            setName("");
+          }}
+        />
         <select
           aria-label="Playlist"
           value={playlist?.id ?? ""}
@@ -299,11 +270,22 @@ export function Library({ full = false }: { full?: boolean }) {
             >
               Delete playlist
             </button>
+            <select
+              aria-label="Playlist export format"
+              value={exportFormat}
+              onChange={(e) =>
+                setExportFormat(e.target.value as typeof exportFormat)
+              }
+            >
+              <option value="json">smallkan JSON</option>
+              <option value="m3u">M3U8</option>
+              <option value="pls">PLS</option>
+            </select>
             <button
               disabled={!ready}
               onClick={async () => {
                 try {
-                  if (await exportPlaylist(playlist))
+                  if (await exportPlaylist(playlist, exportFormat, tracks, fav))
                     notify("Playlist exported");
                 } catch (error) {
                   notify(
@@ -318,11 +300,39 @@ export function Library({ full = false }: { full?: boolean }) {
             </button>
           </>
         )}
+        {tab === "Queue" && (
+          <label>
+            Automatic progression{" "}
+            <select
+              aria-label="Automatic queue progression"
+              value={autoQueue ?? "off"}
+              disabled={!ready || (!!queueLoading && !autoQueueBusy)}
+              onChange={(e) =>
+                queueProgression.arm(
+                  e.target.value === "off"
+                    ? null
+                    : (e.target.value as "A" | "B"),
+                )
+              }
+            >
+              <option value="off">Off</option>
+              <option value="A" disabled={autoQueueBusy}>
+                Deck A
+              </option>
+              <option value="B" disabled={autoQueueBusy}>
+                Deck B
+              </option>
+            </select>
+            {autoQueueBusy && <small> Loading next…</small>}
+          </label>
+        )}
         {tab === "Queue" &&
           deckIDs.map((id) => (
             <button
               key={id}
-              disabled={!ready || !!queueLoading || !prep.queue.length}
+              disabled={
+                !ready || !!queueLoading || autoQueueBusy || !prep.queue.length
+              }
               onClick={() => void loadNext(id)}
             >
               Load next into Deck {id}
@@ -335,12 +345,16 @@ export function Library({ full = false }: { full?: boolean }) {
       {tab === "Queue" && (
         <p className="collection-note">
           Load next replaces the selected deck and leaves it paused. Successful
-          loads remove the queue entry.
+          loads remove the queue entry. Automatic progression starts the next
+          track on a natural ending of the chosen deck. Loops keep playing;
+          loading can leave a gap. It reopens off.
         </p>
       )}
       {playlist && (
         <p className="collection-note">
-          Playlist edits change saved references and preserve your audio files.
+          Playlist edits preserve your audio files. JSON keeps smart rules;
+          M3U/PLS export a snapshot. Desktop text exports use local file URLs.
+          Browser text exports use smallkan identities.
         </p>
       )}
       {ordered

@@ -1,3 +1,4 @@
+import { QueueProgression } from "../../../packages/music-library/queue-progression";
 import {
   emptyPreparation,
   readPreparation,
@@ -123,6 +124,8 @@ interface State {
   preparation: Preparation;
   prepReady: boolean;
   queueLoading: DeckID | null;
+  autoQueue: DeckID | null;
+  autoQueueBusy: boolean;
   rev: number;
   tracks: Track[];
   view: View;
@@ -145,6 +148,8 @@ export const useStudio = create<State>(() => ({
   preparation: emptyPreparation(),
   prepReady: false,
   queueLoading: null,
+  autoQueue: null,
+  autoQueueBusy: false,
   rev: 0,
   tracks: [],
   view: "Mix Studio",
@@ -166,7 +171,38 @@ export const useStudio = create<State>(() => ({
 export const state = useStudio.getState,
   patch = useStudio.setState;
 export const refresh = () => patch((s) => ({ rev: s.rev + 1 }));
-audio.onTransportEnd = refresh;
+export const queueProgression = new QueueProgression({
+  next: async () => {
+    const saved = await readPreparation();
+    patch({ preparation: saved.data });
+    return saved.data.queue[0];
+  },
+  load: async (id, item, current) => {
+    const track = state().tracks.find((t) => t.id === item.trackId);
+    if (!track)
+      throw Error(
+        "Queued track is unavailable. Restore it or remove the entry.",
+      );
+    if (state().queueLoading) return false;
+    patch({ queueLoading: id });
+    try {
+      return await loadDeck(id, track, true, current);
+    } finally {
+      patch({ queueLoading: null });
+    }
+  },
+  consume: (id) => changePreparation({ type: "consumeHead", id }),
+  play: async (id, current) => {
+    await audio.toggle(id, current);
+    refresh();
+  },
+  changed: (autoQueue, autoQueueBusy) => patch({ autoQueue, autoQueueBusy }),
+  notice: notify,
+});
+audio.onTransportEnd = (id) => {
+  refresh();
+  void queueProgression.ended(id);
+};
 audio.onTrackStarted = (id, track) => {
   void changePreparation({
     type: "played",
@@ -256,10 +292,16 @@ export async function correct(
     }));
   upsert(edited);
 }
-export async function loadDeck(id: DeckID, t: Track, remember = true) {
+export async function loadDeck(
+  id: DeckID,
+  t: Track,
+  remember = true,
+  accept?: () => boolean,
+) {
+  if (!accept && queueProgression.deck === id) queueProgression.arm(null);
   cancelFade();
   try {
-    if (await audio.load(id, t, () => bytesFor(t))) {
+    if (await audio.load(id, t, () => bytesFor(t), accept)) {
       const ch = audio.channels[id];
       const cues = readSaved<(number | null)[]>("cues." + t.id, []);
       if (cues.length === 4) ch.cues = cues;
@@ -334,6 +376,36 @@ export async function importFiles(files: File[]) {
     notify(results.join(" · "));
   }
 }
+export async function importPlaylistMedia(
+  files: File[],
+  current: () => boolean,
+): Promise<Map<string, string>> {
+  if (state().importing) throw Error("A media import is already running");
+  if (files.length > 2000) throw Error("Choose at most 2,000 files");
+  const resolved = new Map<string, string>();
+  patch({ importing: true });
+  try {
+    for (const file of files) {
+      if (!current()) break;
+      if (!file.size || file.size > 100 * 1024 * 1024)
+        throw Error("Choose nonempty media under 100 MB");
+      const hash = await crypto.subtle.digest(
+        "SHA-256",
+        await file.arrayBuffer(),
+      );
+      const id = Array.from(new Uint8Array(hash), (v) =>
+        v.toString(16).padStart(2, "0"),
+      ).join("");
+      await importFile(file, audio.ctx, state().tracks, upsert);
+      if (!state().tracks.some((t) => t.id === id))
+        throw Error("Media import failed");
+      resolved.set(file.name, id);
+    }
+  } finally {
+    patch({ importing: false });
+  }
+  return resolved;
+}
 export function setLevel(level: Level) {
   patch({ level });
   save("level", level);
@@ -362,6 +434,7 @@ type Command =
   | { type: "sequence" | "metronome" }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
+  if ("id" in c) queueProgression.manual(c.id);
   try {
     if ("value" in c && !Number.isFinite(c.value))
       throw Error("Invalid control value");
@@ -479,6 +552,7 @@ export function preset(genre: string, seed?: number) {
   refresh();
 }
 export async function applyTransition() {
+  queueProgression.arm(null);
   const a = audio.channels.A,
     b = audio.channels.B;
   if (!a.track || !b.track || !a.playing || state().assist === "Manual")
@@ -548,6 +622,7 @@ export async function changePreparation(action: PreparationAction) {
   }
 }
 export async function loadNext(id: DeckID) {
+  queueProgression.arm(null);
   if (state().queueLoading) return;
   const item = state().preparation.queue[0];
   if (!item) {

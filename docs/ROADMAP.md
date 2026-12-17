@@ -24,4 +24,6 @@ This milestone adds local pitch-preserving key lock and a complex-rhythm analysi
 
 Beat Lab now supports one-, two- and four-bar patterns, live swing delay, and an independent master-clock metronome. Remaining beat-production work includes velocity, probability, per-instrument microtiming, quantized pad recording, MIDI input/output, banks and cue-only metronome routing.
 
-Local set preparation now includes ordered playlists, a persisted manual next-track queue and factual recently played starts. Smart rules and smallkan JSON exchange are implemented. Automatic queue progression, third-party playlist formats, full session replay and cross-device synchronization remain future milestones.
+Local set preparation now includes ordered playlists, a persisted manual next-track queue and factual recently played starts. Smart rules and smallkan JSON exchange are implemented. Natural-end queue progression and the local M3U/PLS subset are now implemented. Intelligent automatic transitions, other playlist formats, full session replay and cross-device synchronization remain future milestones.
+
+The full twenty-minute run reached its final assertions but failed on an observed clock-stall episode, with three recorded late rhythm steps. Investigating sustained device/clock behavior and obtaining a clean full-duration result remain release gates. Do not equate the passing feature flows or shorter regressions with clean twenty-minute qualification.

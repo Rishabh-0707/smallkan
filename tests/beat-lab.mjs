@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+const server = await createServer({
+  server: { host: "127.0.0.1", port: 0, watch: null, hmr: false },
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto(server.resolvedUrls.local[0]);
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByLabel("Play Deck A", { exact: true }).click();
+  await page.getByLabel("Pause Deck A", { exact: true }).click();
+  const result = await page.evaluate(async () => {
+    const { WebAudioEngine } = await import("/packages/audio-engine/engine.ts");
+    const { generate } = await import("/packages/beat-engine/pattern.ts");
+    const engine = new WebAudioEngine(),
+      events = [];
+    const original = engine.playBuffer;
+    engine.playBuffer = function (buffer, time, level, group) {
+      events.push({
+        kind:
+          buffer === this.samples[0]
+            ? "kick"
+            : buffer === this.samples[2]
+              ? "hat"
+              : "click",
+        step: this.nextStep,
+        time,
+      });
+      const event = events.at(-1);
+      original.call(this, buffer, time, level, group);
+      const source = group ? [...group].at(-1) : [...this.scheduled].at(-1);
+      const stop = source.stop.bind(source);
+      source.stop = (...args) => {
+        if (time > this.ctx.currentTime) event.cancelled = true;
+        stop(...args);
+      };
+    };
+    try {
+      engine.setTempo(240);
+      const p = generate("House", undefined, 64);
+      p.rows = p.rows.map((row) => row.map(() => false));
+      p.rows[0][63] = true;
+      p.swing = 0.5;
+      engine.setPattern(p);
+      await engine.sequenceToggle();
+      const meter = new Float32Array(engine.meter.fftSize);
+      let peak = 0;
+      const until = performance.now() + 4400;
+      while (performance.now() < until) {
+        await new Promise((r) => setTimeout(r, 15));
+        engine.meter.getFloatTimeDomainData(meter);
+        peak = Math.max(peak, ...meter.map(Math.abs));
+      }
+      engine.stopSequence();
+      const kicks = events.filter((e) => e.kind === "kick");
+      if (
+        !kicks.length ||
+        kicks.some((e) => ((e.step % 64) + 64) % 64 !== 63) ||
+        peak < 0.01
+      )
+        throw Error("The fourth-bar kick did not play through the real graph");
+      const hats = generate("House");
+      hats.rows = hats.rows.map((row) => row.map(() => false));
+      hats.rows[2].fill(true);
+      hats.swing = 0.5;
+      engine.setPattern(hats);
+      await engine.sequenceToggle();
+      await new Promise((r) => setTimeout(r, 1200));
+      const hits = events.filter((e) => e.kind === "hat");
+      for (let i = 1; i < hits.length; i++) {
+        if (hits[i].step !== hits[i - 1].step + 1) continue;
+        const expected = hits[i - 1].step % 2 === 0 ? 0.09375 : 0.03125;
+        if (Math.abs(hits[i].time - hits[i - 1].time - expected) > 0.0001)
+          throw Error("Swung note times are incorrect");
+      }
+      if (hits.length < 8) throw Error("Insufficient swung note scheduling");
+      for (let i = 0; i < 12; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        engine.setPattern({ ...engine.pattern, swing: i % 2 ? 0.5 : 0 });
+        engine.setTempo(i % 2 ? 180 : 240);
+      }
+      engine.stopSequence();
+      const sounding = events.filter(
+        (e) =>
+          e.kind === "hat" && !e.cancelled && e.time <= engine.ctx.currentTime,
+      );
+      if (new Set(sounding.map((e) => e.step)).size !== sounding.length)
+        throw Error("Tempo or swing edits duplicated an already sounded step");
+      const before = events.length;
+      await engine.metronomeToggle();
+      await new Promise((r) => setTimeout(r, 700));
+      await engine.sequenceToggle();
+      engine.stopSequence();
+      if (!engine.metronome || !engine.timer)
+        throw Error("Stopping pattern stopped independent metronome");
+      await new Promise((r) => setTimeout(r, 700));
+      engine.stopMetronome();
+      const clicks = events.slice(before).filter((e) => e.kind === "click");
+      if (clicks.length < 4 || clicks.some((c) => c.step % 4 !== 0))
+        throw Error("Metronome did not use quarter-note clock");
+      if (engine.timer !== undefined)
+        throw Error("Idle scheduler timer remained running");
+      await engine.dispose();
+      return {
+        kicks: kicks.length,
+        hatSteps: hits.length,
+        clicks: clicks.length,
+        peak,
+        closed: engine.ctx.state,
+      };
+    } catch (error) {
+      await engine.dispose();
+      throw error;
+    }
+  });
+  assert.equal(result.closed, "closed");
+  console.log(
+    "PASS · actual fourth-bar audio, swing scheduling, independent metronome and cleanup",
+    JSON.stringify(result),
+  );
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -60,21 +60,29 @@ const rhythms: Record<string, number[][]> = {
   ],
 };
 export const genres = Object.keys(rhythms);
+export const stepCounts = [16, 32, 64] as const;
+export type StepCount = (typeof stepCounts)[number];
 export interface Pattern {
+  steps?: StepCount;
+  swing?: number;
   genre: string;
   rows: boolean[][];
   volumes: number[];
   muted: boolean[];
   solo: number | null;
 }
-export function generate(genre: string, seed?: number): Pattern {
+export function generate(
+  genre: string,
+  seed?: number,
+  steps: StepCount = 16,
+): Pattern {
   const shape = rhythms[genre] ?? rhythms.House;
   const rows = Array.from({ length: 16 }, (_, v) =>
-    Array.from({ length: 16 }, (_, s) => shape[v]?.includes(s) ?? false),
+    Array.from({ length: 64 }, (_, s) => shape[v]?.includes(s % 16) ?? false),
   );
   if (seed !== undefined) {
     let state = seed >>> 0;
-    for (let s = 0; s < 16; s++) {
+    for (let s = 0; s < 64; s++) {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
       if (state / 2 ** 32 < 0.34) rows[5][s] = true;
       if (state % 9 === 0) rows[2][s] = !rows[2][s];
@@ -82,6 +90,8 @@ export function generate(genre: string, seed?: number): Pattern {
   }
   return {
     genre,
+    steps,
+    swing: 0,
     rows,
     volumes: Array(16).fill(0.74),
     muted: Array(16).fill(false),
@@ -93,12 +103,17 @@ export function validPattern(p: unknown): p is Pattern {
   const a = p as Pattern;
   return (
     genres.includes(a.genre) &&
+    (a.swing === undefined ||
+      (Number.isFinite(a.swing) && a.swing >= 0 && a.swing <= 0.5)) &&
+    (a.steps === undefined || stepCounts.includes(a.steps)) &&
     Array.isArray(a.rows) &&
     a.rows.length === 16 &&
+    stepCounts.includes(a.rows[0]?.length as StepCount) &&
+    (a.steps === undefined || a.steps <= a.rows[0].length) &&
     a.rows.every(
       (r) =>
         Array.isArray(r) &&
-        r.length === 16 &&
+        r.length === a.rows[0].length &&
         r.every((x) => typeof x === "boolean"),
     ) &&
     Array.isArray(a.volumes) &&
@@ -110,4 +125,43 @@ export function validPattern(p: unknown): p is Pattern {
     (a.solo === null ||
       (Number.isInteger(a.solo) && a.solo >= 0 && a.solo < 16))
   );
+}
+
+export function patternSteps(pattern: Pattern): StepCount {
+  return pattern.steps ?? (pattern.rows[0].length as StepCount);
+}
+export function normalizePattern(pattern: Pattern): Pattern {
+  if (!validPattern(pattern)) throw Error("Invalid beat pattern");
+  return {
+    ...pattern,
+    steps: patternSteps(pattern),
+    swing: pattern.swing ?? 0,
+    rows: pattern.rows.map((row) =>
+      Array.from({ length: 64 }, (_, i) => row[i % row.length]),
+    ),
+    volumes: [...pattern.volumes],
+    muted: [...pattern.muted],
+  };
+}
+export function stepTime(step: number, bpm: number, epoch: number, swing = 0) {
+  return epoch + ((step + (Math.abs(step % 2) === 1 ? swing : 0)) * 15) / bpm;
+}
+export function nextStepAt(
+  time: number,
+  bpm: number,
+  epoch: number,
+  swing = 0,
+) {
+  let step = Math.floor(((time - epoch) * bpm) / 15);
+  while (stepTime(step, bpm, epoch, swing) < time - 0.0001) step++;
+  return step;
+}
+export function soundingStepAt(
+  time: number,
+  bpm: number,
+  epoch: number,
+  swing = 0,
+) {
+  const step = Math.floor(((time - epoch) * bpm) / 15);
+  return stepTime(step, bpm, epoch, swing) > time ? step - 1 : step;
 }

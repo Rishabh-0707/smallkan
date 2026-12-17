@@ -47,3 +47,13 @@ When enabled, the deck source feeds a local AudioWorklet using the SoundTouchJS 
 A silent zero-valued input drains remaining output after natural source completion. Commanded pause/seek disposes the old processor and resets its buffers. The adapter acknowledges a dispose message and returns false from processing so obsolete processors can terminate. Engine shutdown drains pending disposals. Processor failure restores direct playback at the current source position.
 
 Fixed windows reduce rate-change buffering variation but do not eliminate short blocks. Startup and rate-change short-block counts are exposed as DSP supply observations. Native device underruns, physical cue latency and perceptual quality need separate measurements.
+
+## Multi-bar rhythm clock
+
+The beat pattern stores four bars of note data, with an active length of 16/32/64 steps. A swung step's audio time is epoch + (index + oddStepDelay) × 15/BPM. Alternate steps receive a bounded delay of 0–0.5 step durations. Beat and bar boundaries stay fixed.
+
+A single look-ahead clock serves sequencer and metronome flags. Metronome clicks occur on every fourth step, with an accent every sixteenth step. Transport-owned node sets permit stopping either source independently. Tempo and swing edits cancel future nodes and rebuild their schedule. A bounded map of scheduled ticks tracks consumed indices so a changed swing offset cannot repeat a step already due. Shutdown cancels all rhythm and pad nodes and releases the timer.
+
+The metronome is mixed and recorded on the master bus. Headphone-only click routing and compensation for key-lock processing latency remain future audio-routing work.
+
+The shared rhythm clock now schedules 200 ms ahead. Step, instrument, preset, length and swing edits cancel future rhythm nodes before rescheduling. Existing sounding one-shots complete naturally.

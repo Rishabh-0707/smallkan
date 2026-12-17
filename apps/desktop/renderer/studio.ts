@@ -20,6 +20,10 @@ import {
 } from "../../../packages/music-library/types";
 import {
   validPattern,
+  normalizePattern,
+  patternSteps,
+  stepCounts,
+  type StepCount,
   type Pattern,
   generate,
 } from "../../../packages/beat-engine/pattern";
@@ -48,7 +52,7 @@ const initial = readSaved("session", {
   bpm: 124,
 });
 const saved = readSaved<Pattern | null>("pattern", null);
-if (validPattern(saved)) audio.pattern = saved;
+if (validPattern(saved)) audio.pattern = normalizePattern(saved);
 export const lessons = [
   [
     "Feel the beat",
@@ -97,7 +101,7 @@ export const lessons = [
   ],
   [
     "Layer a live beat",
-    "With a deck playing, start the sequencer. Its pattern repeats every four beats.",
+    "With a deck playing, start the sequencer. Sixteen steps form a bar. Listen as the full pattern repeats.",
     "layer",
   ],
   [
@@ -326,7 +330,8 @@ type Command =
   | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm" | "pad"; value: number }
-  | { type: "sequence" };
+  | { type: "sequence" | "metronome" }
+  | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
   try {
     if ("value" in c && !Number.isFinite(c.value))
@@ -413,6 +418,16 @@ export async function command(c: Command) {
         padTimer = setTimeout(() => patch({ activePad: -1 }), 120);
         if (c.value === 0) note("pad");
         break;
+      case "metronome":
+        await audio.metronomeToggle();
+        break;
+      case "patternLength":
+        if (stepCounts.includes(c.value as StepCount))
+          audio.setPattern({ ...audio.pattern, steps: c.value as StepCount });
+        break;
+      case "swing":
+        audio.setPattern({ ...audio.pattern, swing: clamp(c.value, 0, 0.5) });
+        break;
       case "sequence":
         await audio.sequenceToggle();
         if (
@@ -428,7 +443,10 @@ export async function command(c: Command) {
   }
 }
 export function preset(genre: string, seed?: number) {
-  audio.pattern = generate(genre, seed);
+  audio.setPattern({
+    ...generate(genre, seed, patternSteps(audio.pattern)),
+    swing: audio.pattern.swing ?? 0,
+  });
   refresh();
 }
 export async function applyTransition() {
@@ -457,7 +475,7 @@ export async function applyTransition() {
 }
 export function setPattern(p: Pattern) {
   if (validPattern(p)) {
-    audio.pattern = p;
+    audio.setPattern(p);
     refresh();
   }
 }

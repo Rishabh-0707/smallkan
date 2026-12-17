@@ -95,6 +95,7 @@ npm run test:ui
 npm run test:desktop
 npm run test:reliability
 npm run test:key-lock
+npm run test:beat-lab
 ```
 
 The integration flows exercise deck transport, mode changes, cue and loop controls, keyboard focus handling, saved patterns, sample scheduling, real audio import, duplicate detection, session recovery and lesson progression. They decode a master recording and check its PCM peak. The Python tests compare estimates with all six original scores and check missing-data behavior. Manual device and listening checks are described in docs/DEVELOPMENT_GUIDE.md.
@@ -138,6 +139,7 @@ The reliability command now defaults to a fifteen-minute dual-deck and sequencer
 ```sh
 SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
 npm run test:key-lock
+npm run test:beat-lab
 ```
 
 The verified two-minute run produced nonzero output on 477 of 477 checks. These checks cover software signal and transport continuity. Hardware latency, audible artifacts and a full performance-length set still require device tests.
@@ -195,3 +197,15 @@ The reliability command now runs fifteen minutes by default with both key locks 
 Pitch-preservation renders also pass at the 0.75× and 1.25× rate endpoints. Processor supply counters describe the lifetime of the current worklet and restart when that processor is recreated.
 
 The fifteen-minute key-lock/following run passed for 900.2 seconds with 3572/3572 nonzero output checks and zero sequencer, clock-stall or follower-deadline events. The processors reported 2 and 116 short blocks across 337500 processed blocks per deck after the warm-up baseline. These supply shortages remain recorded for listening evaluation. First audible output in the reference pitch renders was 98.7–106.7 ms, depending on rate.
+
+## Multi-bar Beat Lab, swing and metronome
+
+Pattern length selects 16, 32 or 64 sixteenth-note steps, giving one, two or four bars in 4/4. Bar buttons expose sixteen steps at a time and indicate the currently playing bar. Shortening the active loop preserves notes in later bars, so expanding it restores those edits. Presets and generated variations keep the selected length and swing setting.
+
+Swing delay shifts alternate sixteenth notes later by 0–50% of one step. Straight beats and bar boundaries retain their original timing. A 33% delay approximates a two-to-one long/short subdivision. Swing, active length and all four bars are included in saved patterns. Legacy sixteen-step patterns load with straight timing and repeat their original notes into the extra bars.
+
+Start metronome plays an original synthesized quarter-note click with a bar accent. It follows master BPM and runs independently of pattern transport. Stopping the pattern keeps the metronome active. When both transports stop, the shared scheduling timer is released. Metronome clicks feed the master bus and are included in recordings. Key-lock deck latency remains uncompensated against the click and pads.
+
+The musical scheduler uses AudioContext time and reschedules future notes on tempo, length or swing edits. Already due step indices are retained to prevent duplicate hits during live edits. Newly enabled transport joins the next unscheduled clock step. Metering and recording remain connected to actual audio.
+
+Rhythm scheduling uses a 200 ms look-ahead. Step, mute, solo and volume edits reschedule future notes. Sounding one-shots finish naturally.

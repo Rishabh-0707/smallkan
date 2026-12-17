@@ -8,7 +8,15 @@ import {
   type Track,
   type DeckID,
 } from "../music-library/types";
-import { generate, type Pattern } from "../beat-engine/pattern";
+import {
+  generate,
+  normalizePattern,
+  patternSteps,
+  stepTime,
+  nextStepAt,
+  soundingStepAt,
+  type Pattern,
+} from "../beat-engine/pattern";
 import { synthesize } from "../beat-engine/sampler";
 import { position, crossGains, type Region } from "./math";
 export type ChannelControl =
@@ -383,7 +391,10 @@ export class WebAudioEngine implements AudioEngine {
   private diagnosticState = () =>
     this.diagnostics.context(
       this.ctx.state,
-      this.channels.A.playing || this.channels.B.playing || this.sequence,
+      this.channels.A.playing ||
+        this.channels.B.playing ||
+        this.sequence ||
+        this.metronome,
     );
   ctx = new AudioContext({ latencyHint: "interactive" });
   bus = this.ctx.createGain();
@@ -396,10 +407,17 @@ export class WebAudioEngine implements AudioEngine {
   pattern: Pattern = generate("House");
   samples: AudioBuffer[] = [];
   sequence = false;
+  metronome = false;
   nextStep = 0;
   nextTime = 0;
   timer: ReturnType<typeof setInterval> | undefined;
   private scheduled = new Set<AudioBufferSourceNode>();
+  private sequenceNodes = new Set<AudioBufferSourceNode>();
+  private metronomeNodes = new Set<AudioBufferSourceNode>();
+  private startTimes = new WeakMap<AudioBufferSourceNode, number>();
+  private clicks: AudioBuffer[] = [];
+  private tickTimes = new Map<number, number>();
+  private consumedStep = -Infinity;
   private record: MediaRecorder | null = null;
   private capture = this.ctx.createMediaStreamDestination();
   constructor() {
@@ -444,6 +462,22 @@ export class WebAudioEngine implements AudioEngine {
     };
     this.mix(0.5);
     this.samples = Array.from({ length: 16 }, (_, v) => synthesize(ctx, v));
+    this.clicks = [880, 1320].map((frequency) => {
+      const buffer = ctx.createBuffer(
+        1,
+        Math.ceil(ctx.sampleRate * 0.045),
+        ctx.sampleRate,
+      );
+      const pcm = buffer.getChannelData(0);
+      for (let i = 0; i < pcm.length; i++) {
+        const t = i / ctx.sampleRate;
+        pcm[i] =
+          Math.sin(2 * Math.PI * frequency * t) *
+          Math.exp(-t * 110) *
+          Math.min(1, i / 24);
+      }
+      return buffer;
+    });
     this.followTimer = setInterval(() => {
       for (const c of Object.values(this.channels)) c.scheduleFollowing();
     }, 24);
@@ -454,7 +488,10 @@ export class WebAudioEngine implements AudioEngine {
           performance.now(),
           this.ctx.currentTime,
           this.ctx.state,
-          this.channels.A.playing || this.channels.B.playing || this.sequence,
+          this.channels.A.playing ||
+            this.channels.B.playing ||
+            this.sequence ||
+            this.metronome,
         ),
       300,
     );
@@ -481,6 +518,7 @@ export class WebAudioEngine implements AudioEngine {
     else {
       if (
         !this.sequence &&
+        !this.metronome &&
         !this.channels.A.playing &&
         !this.channels.B.playing &&
         ch.track?.bpm &&
@@ -530,6 +568,7 @@ export class WebAudioEngine implements AudioEngine {
         c.scheduleFollowing();
       }
     }
+    if (this.timer) this.rescheduleClock();
   }
   private alignToMaster(id: DeckID) {
     const c = this.channels[id];
@@ -583,24 +622,130 @@ export class WebAudioEngine implements AudioEngine {
     ch.seek(pos);
     return true;
   }
-  hit(v: number, when: number, level: number) {
-    if (!Number.isInteger(v) || !this.samples[v]) return;
+  private playBuffer(
+    buffer: AudioBuffer,
+    when: number,
+    level: number,
+    group?: Set<AudioBufferSourceNode>,
+  ) {
     const src = this.ctx.createBufferSource(),
       amp = this.ctx.createGain();
-    src.buffer = this.samples[v];
+    src.buffer = buffer;
     amp.gain.value = clamp(level, 0, 1) * 0.66;
     src.connect(amp).connect(this.bus);
     this.scheduled.add(src);
+    group?.add(src);
+    this.startTimes.set(src, when);
     src.onended = () => {
       this.scheduled.delete(src);
+      group?.delete(src);
       src.disconnect();
       amp.disconnect();
     };
     src.start(when);
   }
+  hit(v: number, when: number, level: number) {
+    if (Number.isInteger(v) && this.samples[v])
+      this.playBuffer(this.samples[v], when, level);
+  }
   async pad(v: number) {
     await this.ctx.resume();
     this.hit(v, this.ctx.currentTime, this.pattern.volumes[v] ?? 0.74);
+  }
+  setPattern(pattern: Pattern) {
+    this.pattern = normalizePattern(pattern);
+    if (this.timer) this.rescheduleClock();
+  }
+  private stopNodes(nodes: Set<AudioBufferSourceNode>, futureOnly = false) {
+    for (const source of nodes)
+      if (
+        !futureOnly ||
+        (this.startTimes.get(source) ?? 0) > this.ctx.currentTime
+      ) {
+        source.stop();
+        nodes.delete(source);
+        this.scheduled.delete(source);
+      }
+  }
+  private consumeTicks() {
+    for (const [step, time] of this.tickTimes)
+      if (time <= this.ctx.currentTime) {
+        this.consumedStep = Math.max(this.consumedStep, step);
+        this.tickTimes.delete(step);
+      }
+  }
+  private rescheduleClock() {
+    this.consumeTicks();
+    this.tickTimes.clear();
+    this.stopNodes(this.sequenceNodes, true);
+    this.stopNodes(this.metronomeNodes, true);
+    this.nextStep = nextStepAt(
+      this.ctx.currentTime + 0.001,
+      this.tempo,
+      this.epoch,
+      this.pattern.swing ?? 0,
+    );
+    this.nextStep = Math.max(this.nextStep, this.consumedStep + 1);
+    this.nextTime = stepTime(
+      this.nextStep,
+      this.tempo,
+      this.epoch,
+      this.pattern.swing ?? 0,
+    );
+  }
+  private startClock() {
+    if (this.timer) return;
+    this.consumedStep = -Infinity;
+    this.tickTimes.clear();
+    this.rescheduleClock();
+    this.pumpClock();
+    this.timer = setInterval(() => this.pumpClock(), 24);
+  }
+  private pumpClock() {
+    this.consumeTicks();
+    while (this.nextTime < this.ctx.currentTime + 0.2) {
+      if (this.nextTime < this.ctx.currentTime - 0.004)
+        this.diagnostics.missedStep(
+          (this.ctx.currentTime - this.nextTime) * 1000,
+        );
+      else {
+        this.tickTimes.set(this.nextStep, this.nextTime);
+        const step =
+          ((this.nextStep % patternSteps(this.pattern)) +
+            patternSteps(this.pattern)) %
+          patternSteps(this.pattern);
+        const when = Math.max(this.ctx.currentTime, this.nextTime);
+        if (this.sequence)
+          this.pattern.rows.forEach((row, v) => {
+            if (
+              row[step] &&
+              !this.pattern.muted[v] &&
+              (this.pattern.solo === null || this.pattern.solo === v)
+            )
+              this.playBuffer(
+                this.samples[v],
+                when,
+                this.pattern.volumes[v],
+                this.sequenceNodes,
+              );
+          });
+        if (this.metronome && this.nextStep % 4 === 0)
+          this.playBuffer(
+            this.clicks[this.nextStep % 16 === 0 ? 1 : 0],
+            when,
+            0.22,
+            this.metronomeNodes,
+          );
+      }
+      this.nextStep++;
+      this.nextTime = stepTime(
+        this.nextStep,
+        this.tempo,
+        this.epoch,
+        this.pattern.swing ?? 0,
+      );
+      if (this.nextTime < this.ctx.currentTime - 0.1) this.rescheduleClock();
+    }
   }
   async sequenceToggle() {
     await this.ctx.resume();
@@ -609,54 +754,45 @@ export class WebAudioEngine implements AudioEngine {
       return;
     }
     this.sequence = true;
-    const tick = 15 / this.tempo;
-    this.nextStep = Math.ceil((this.ctx.currentTime - this.epoch) / tick);
-    this.nextTime = this.epoch + this.nextStep * tick;
-    const pump = () => {
-      while (this.nextTime < this.ctx.currentTime + 0.095) {
-        if (this.nextTime < this.ctx.currentTime - 0.004)
-          this.diagnostics.missedStep(
-            (this.ctx.currentTime - this.nextTime) * 1000,
-          );
-        if (this.nextTime >= this.ctx.currentTime - 0.004) {
-          const step = ((this.nextStep % 16) + 16) % 16;
-          this.pattern.rows.forEach((row, v) => {
-            if (
-              row[step] &&
-              !this.pattern.muted[v] &&
-              (this.pattern.solo === null || this.pattern.solo === v)
-            )
-              this.hit(
-                v,
-                Math.max(this.ctx.currentTime, this.nextTime),
-                this.pattern.volumes[v],
-              );
-          });
-        }
-        this.nextStep++;
-        this.nextTime += 15 / this.tempo;
-        if (this.nextTime < this.ctx.currentTime - 0.1) {
-          this.nextStep = Math.ceil(
-            ((this.ctx.currentTime - this.epoch) * this.tempo) / 15,
-          );
-          this.nextTime = this.epoch + (this.nextStep * 15) / this.tempo;
-        }
-      }
-    };
-    pump();
-    this.timer = setInterval(pump, 24);
+    this.startClock();
+  }
+  async metronomeToggle() {
+    await this.ctx.resume();
+    if (this.metronome) {
+      this.stopMetronome();
+      return;
+    }
+    this.metronome = true;
+    this.startClock();
+  }
+  stopMetronome() {
+    this.metronome = false;
+    this.stopNodes(this.metronomeNodes);
+    this.stopIdleClock();
   }
   stopSequence() {
-    clearInterval(this.timer);
     this.sequence = false;
-    for (const s of this.scheduled) s.stop();
+    this.stopNodes(this.sequenceNodes);
+    this.stopIdleClock();
+  }
+  private stopIdleClock() {
+    if (!this.sequence && !this.metronome) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
   }
   get step() {
+    const count = patternSteps(this.pattern);
     return this.sequence
-      ? ((Math.floor(((this.ctx.currentTime - this.epoch) * this.tempo) / 15) %
-          16) +
-          16) %
-          16
+      ? ((soundingStepAt(
+          this.ctx.currentTime,
+          this.tempo,
+          this.epoch,
+          this.pattern.swing ?? 0,
+        ) %
+          count) +
+          count) %
+          count
       : -1;
   }
   async recordToggle(onSave: (blob: Blob) => void) {
@@ -684,6 +820,8 @@ export class WebAudioEngine implements AudioEngine {
     clearInterval(this.diagnosticTimer);
     this.ctx.removeEventListener("statechange", this.diagnosticState);
     this.stopSequence();
+    this.stopMetronome();
+    this.stopNodes(this.scheduled);
     this.record?.stop();
     deckIDs.forEach((id) => this.channels[id].pause());
     await Promise.all(

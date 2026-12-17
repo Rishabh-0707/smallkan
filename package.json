@@ -19,7 +19,8 @@
     "format": "prettier --write apps packages tests *.json *.ts *.js",
     "test:analysis": "python -m pytest -q services/music-analysis",
     "test:reliability": "node tests/reliability.mjs",
-    "test:key-lock": "node tests/key-lock.mjs"
+    "test:key-lock": "node tests/key-lock.mjs",
+    "test:beat-lab": "node tests/beat-lab.mjs"
   },
   "dependencies": {
     "@soundtouchjs/worklet-base": "2.1.1",

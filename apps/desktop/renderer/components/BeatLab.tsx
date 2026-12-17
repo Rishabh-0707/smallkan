@@ -13,6 +13,8 @@ import {
   genres,
   padKeys,
   voices,
+  patternSteps,
+  stepCounts,
 } from "../../../../packages/beat-engine/pattern";
 import {
   audio,
@@ -30,7 +32,10 @@ export function BeatLab() {
   const active = useStudio((s) => s.activePad),
     p = audio.pattern,
     [voice, setVoice] = useState(0),
-    [step, setStep] = useState(-1);
+    [step, setStep] = useState(-1),
+    [bar, setBar] = useState(0);
+  const length = patternSteps(p),
+    visibleBar = Math.min(bar, length / 16 - 1);
   useEffect(() => {
     const t = setInterval(() => setStep(audio.step), 40);
     return () => clearInterval(t);
@@ -110,6 +115,50 @@ export function BeatLab() {
               </button>
             </div>
             <label>
+              Pattern length
+              <select
+                aria-label="Pattern length"
+                value={length}
+                onChange={(e) =>
+                  command({ type: "patternLength", value: +e.target.value })
+                }
+              >
+                {stepCounts.map((n) => (
+                  <option key={n} value={n}>
+                    {n} steps · {n / 16} {n === 16 ? "bar" : "bars"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Swing delay {Math.round((p.swing ?? 0) * 100)}%
+              <input
+                aria-label="Swing delay"
+                type="range"
+                min="0"
+                max=".5"
+                step=".01"
+                value={p.swing ?? 0}
+                onChange={(e) =>
+                  command({ type: "swing", value: +e.target.value })
+                }
+              />
+            </label>
+            <small>
+              Swing delays alternate sixteenth notes. 0% gives straight timing.
+              Shortening a loop keeps later bars for reuse.
+            </small>
+            <button
+              aria-pressed={audio.metronome}
+              onClick={() => command({ type: "metronome" })}
+            >
+              {audio.metronome ? "Stop metronome" : "Start metronome"}
+            </button>
+            <small>
+              The metronome uses master BPM and is included in master
+              recordings.
+            </small>
+            <label>
               Master BPM
               <input
                 type="number"
@@ -142,11 +191,27 @@ export function BeatLab() {
             {audio.sequence ? "Stop pattern" : "Play pattern"}
           </button>
         </div>
+        <div className="library-tools">
+          <div className="tabs">
+            {Array.from({ length: length / 16 }, (_, i) => (
+              <button
+                aria-label={"Edit bar " + (i + 1)}
+                aria-pressed={visibleBar === i}
+                key={i}
+                className={visibleBar === i ? "selected" : ""}
+                onClick={() => setBar(i)}
+              >
+                Bar {i + 1}
+                {step >= i * 16 && step < (i + 1) * 16 ? " · Playing" : ""}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="seq-scroll">
           <div className="step-row">
             <span />
             {Array.from({ length: 16 }, (_, i) => (
-              <small key={i}>{i + 1}</small>
+              <small key={i}>{visibleBar * 16 + i + 1}</small>
             ))}
           </div>
           {voices.map((name, v) => (
@@ -157,21 +222,26 @@ export function BeatLab() {
               >
                 {name}
               </button>
-              {p.rows[v].map((on, s) => (
-                <button
-                  key={s}
-                  aria-label={name + " step " + (s + 1)}
-                  aria-pressed={on}
-                  className={
-                    "step " + (on ? "on " : "") + (s === step ? "current" : "")
-                  }
-                  onClick={() => {
-                    p.rows[v][s] = !on;
-                    note("pattern");
-                    refresh();
-                  }}
-                />
-              ))}
+              {p.rows[v]
+                .slice(visibleBar * 16, visibleBar * 16 + 16)
+                .map((on, s) => (
+                  <button
+                    key={s}
+                    aria-label={name + " step " + (visibleBar * 16 + s + 1)}
+                    aria-pressed={on}
+                    className={
+                      "step " +
+                      (on ? "on " : "") +
+                      (visibleBar * 16 + s === step ? "current" : "")
+                    }
+                    onClick={() => {
+                      p.rows[v][visibleBar * 16 + s] = !on;
+                      audio.setPattern(p);
+                      note("pattern");
+                      refresh();
+                    }}
+                  />
+                ))}
             </div>
           ))}
         </div>
@@ -187,6 +257,7 @@ export function BeatLab() {
             value={p.volumes[voice]}
             onChange={(e) => {
               p.volumes[voice] = +e.target.value;
+              audio.setPattern(p);
               refresh();
             }}
           />
@@ -194,6 +265,7 @@ export function BeatLab() {
             className={p.muted[voice] ? "selected" : ""}
             onClick={() => {
               p.muted[voice] = !p.muted[voice];
+              audio.setPattern(p);
               refresh();
             }}
           >
@@ -203,6 +275,7 @@ export function BeatLab() {
             className={p.solo === voice ? "selected" : ""}
             onClick={() => {
               p.solo = p.solo === voice ? null : voice;
+              audio.setPattern(p);
               refresh();
             }}
           >

@@ -21,3 +21,5 @@ Manual dynamic tempo maps and software interruption diagnostics now cover the ne
 This milestone adds bounded automatic tempo-change estimates and continuous following of master BPM. Remaining timing work includes general music validation, smooth tempo ramps, live-onset phase correction, leader-deck following, pitch-preserving key lock and native scheduling. Long UI stalls and target-device listening remain release gates.
 
 This milestone adds local pitch-preserving key lock and a complex-rhythm analysis fallback. Remaining audio quality work includes latency compensation, transient/stereo listening evaluation, broader rhythm validation, native device underruns and full-performance hardware tests. Existing source-time playheads remain uncompensated for key-lock latency.
+
+Beat Lab now supports one-, two- and four-bar patterns, live swing delay, and an independent master-clock metronome. Remaining beat-production work includes velocity, probability, per-instrument microtiming, quantized pad recording, MIDI input/output, banks and cue-only metronome routing.

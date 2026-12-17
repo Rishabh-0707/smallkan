@@ -107,11 +107,11 @@ export async function exercise(page, desktop = null) {
   await page.getByTitle("Mix Studio", { exact: true }).click();
   await page.getByLabel("Master BPM", { exact: true }).fill("125");
   await page.getByLabel("Master BPM", { exact: true }).press("Enter");
-  await page.getByText("Meet the decks", {exact:true}).waitFor();
+  await page.getByText("Meet the decks", { exact: true }).waitFor();
   await page.getByLabel("Load Night Transit into Deck A").click();
-  await page.getByText("Play your first song", {exact:true}).waitFor();
+  await page.getByText("Play your first song", { exact: true }).waitFor();
   await page.getByLabel("Play Deck A", { exact: true }).click();
-  await page.getByText("Load a second song", {exact:true}).waitFor();
+  await page.getByText("Load a second song", { exact: true }).waitFor();
   await page.getByLabel("Load Tidal Motion into Deck B").click();
   await page
     .locator(".lesson-banner")
@@ -147,6 +147,48 @@ export async function exercise(page, desktop = null) {
     await page.getByRole("button", { name: "Cancel blend" }).count(),
     0,
   );
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  if (
+    await page
+      .getByRole("button", { name: "Stop pattern", exact: true })
+      .count()
+  )
+    await page
+      .getByRole("button", { name: "Stop pattern", exact: true })
+      .click();
+  await page.getByLabel("Pattern length", { exact: true }).selectOption("64");
+  await page.getByLabel("Edit bar 4", { exact: true }).click();
+  const last = page.getByLabel("Kick step 64", { exact: true });
+  const prior = await last.getAttribute("aria-pressed");
+  await last.click();
+  await page.getByLabel("Pattern length", { exact: true }).selectOption("16");
+  await page.getByLabel("Pattern length", { exact: true }).selectOption("64");
+  await page.getByLabel("Edit bar 4", { exact: true }).click();
+  assert.notEqual(await last.getAttribute("aria-pressed"), prior);
+  await page.getByLabel("Swing delay", { exact: true }).focus();
+  await page.keyboard.press("End");
+  await page
+    .getByRole("button", { name: "Start metronome", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Play pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Stop pattern", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Stop metronome", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  assert.equal(
+    await page.getByLabel("Pattern length", { exact: true }).inputValue(),
+    "64",
+  );
+  assert.equal(
+    await page.getByLabel("Swing delay", { exact: true }).inputValue(),
+    "0.5",
+  );
+  await page.getByLabel("Edit bar 4", { exact: true }).click();
+  assert.notEqual(await last.getAttribute("aria-pressed"), prior);
   assert.deepEqual(errors, []);
   console.log(
     "PASS · deck playback, mode continuity, cue, loop, seek, EQ, crossfade, shortcut focus, pattern edit/save/restore, 16-voice pad bank, shared sequencer, recorded master PCM, import/deduplication, session recovery all eleven interactive lessons, and approved blend cancellation",

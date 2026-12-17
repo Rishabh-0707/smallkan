@@ -38,3 +38,9 @@ For listening, import authorized changing-tempo material and compare estimated p
 Run npm run test:key-lock for offline stereo pitch and steady-state signal checks. The reliability command now defaults to fifteen minutes with two key locks, master following and sequencing. Use SMALLKAN_SOAK_SECONDS=30 npm run test:reliability for a shorter targeted run. The full report includes processor short-block counts as well as sampled master output and timing counters.
 
 Listen to authorized music with vocals, sustained chords, sharp percussion and stereo detail at 0.75× through 1.25× rates. Compare locked and unlocked paths, test cue timing and loop seams, and record any warm-up gaps or transient smearing. The current key-lock path adds uncompensated processing latency, so mixed locked/unlocked decks and pads need listening evaluation. Compare estimated tempo changes on complex rhythms with manually verified beats before relying on following.
+
+## Multi-bar rhythm verification
+
+Run npm run test:beat-lab for actual fourth-bar audio, swing timing, live scheduling edits and metronome transport independence. In Beat Lab, select 64 steps, edit bar four, shorten to 16, expand again and confirm the note remains. Save and reopen the app to verify the length, hidden notes and swing setting.
+
+For listening, place hits on alternate sixteenth steps to hear swing, run the metronome over each deck, and check the bar accent. Stop the pattern while the click continues, then stop the click and confirm silence. Master recordings include metronome output. Key-lock latency against clicks and pads remains a listening consideration.

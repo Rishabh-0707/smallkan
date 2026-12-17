@@ -56,3 +56,13 @@ The extended dual-deck/key-lock/following/sequencer run passed for 900.2 seconds
 The run also checked rendered pulse timing, unsupported master-tempo rejection, edited-map following release, ended-track restart, manual takeover, injected processor-error recovery, bypass and resource disposal. SoundTouchJS 2.1.1 dependencies are pinned and MPL-2.0 license/source notices ship with the build. Tests ran from the local verification checkout. Source, dependencies and launch assets were updated in the workspace.
 
 Human listening, physical beat alignment with mixed locked/unlocked paths, latency compensation, transient/stereo quality and device underrun measurements remain pending.
+
+## Multi-bar Beat Lab, swing and metronome
+
+Build, lint and all 29 Vitest tests passed. Seven Python DSP tests passed. New unit coverage verifies legacy pattern normalization, later-bar preservation, saved swing, invalid grids and exact swung step timing. Browser and Electron workflows verify 64-step editing, bar-four notes, shorten/re-expand preservation, swing persistence after reload and independent metronome controls.
+
+The focused live audio test played a fourth-bar kick through the actual graph, checked swung long/short event spacing, exercised rapid tempo/swing edits without duplicating sounded step indices, and verified that stopping the sequencer leaves the metronome running. Context and scheduler resources were released after stopping both transports.
+
+An initial 60-second combined run observed one late rhythm step. The look-ahead was increased to 200 ms and all note/volume/mute/solo edits now cancel and reschedule future events. The final combined run passed for 60.2 seconds with 239/239 nonzero output checks, zero late rhythm steps, zero clock stalls and zero follower deadline misses. Both key-locked following decks, a 64-step swung pattern and metronome were active. DSP supply observations were 3 and 10 short blocks across 22500 blocks per deck. Prior fifteen-minute results remain documented above. This milestone used a targeted one-minute combined regression.
+
+Source and launch assets were copied from the local verification checkout into the workspace. Device listening, cue-only metronome routing, and key-lock latency compensation remain pending.

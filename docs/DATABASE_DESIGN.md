@@ -25,3 +25,7 @@ Track JSON optionally contains tempoChanges, an ordered array of at most 64 sour
 Version 2 analysis optionally supplies tempoChanges and analyzedSeconds. The desktop validates and persists these with the existing track JSON. Legacy records stay usable and can be explicitly reanalyzed. Manual status preserves all corrected musical fields during background completion. Follow-master flags and scheduled automation remain transient engine state and reopen disabled.
 
 Estimator provenance advances to spectral-grid-py/3 for complex-rhythm fallback. Existing cached results remain readable and can be explicitly retried. Key-lock flags, worklet buffers and short-block counters are transient. No database migration is needed.
+
+## Pattern compatibility
+
+Saved patterns now include optional steps (16/32/64) and swing (0–0.5) fields. New patterns retain 64 cells per instrument while steps controls their active loop length. The loader accepts consistent legacy 16- or 32-cell rows, infers their active length, defaults swing to zero and repeats their note content into four bars. Shortening an active loop retains hidden cells. Existing volume, mute and solo values are preserved. The metronome reopens stopped and remains transient session state.

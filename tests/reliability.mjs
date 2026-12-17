@@ -117,6 +117,8 @@ try {
       if (engine.diagnostics.lateSteps < 1)
         throw Error("Missed sequencer deadline was not diagnosed");
       engine.diagnostics.reset();
+      engine.setPattern({ ...engine.pattern, steps: 64, swing: 0.33 });
+      await engine.metronomeToggle();
       engine.setTempo(120);
       await engine.setKeyLock("A", true);
       await engine.setKeyLock("B", true);
@@ -283,6 +285,8 @@ try {
       if (engine.channels.A.keyLock) throw Error("Key lock did not disable");
       engine.stopSequence();
       await engine.dispose();
+      if (engine.metronome)
+        throw Error("Metronome remained active after disposal");
       return {
         diagnostics,
         keyShortBlocks,

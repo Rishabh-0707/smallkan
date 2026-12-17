@@ -30,9 +30,14 @@ try {
   await page.screenshot({ path: "test-results/desktop.png", fullPage: true });
   const exportFile = join(profile, "master.webm");
   await desktop.evaluate(({ dialog }, file) => {
-    dialog.showSaveDialog = async () => ({ filePath: file, canceled: false });
+    dialog.showSaveDialog = async (_win, options) => ({
+      filePath:
+        options.title === "Save playlist" ? file + ".playlist.json" : file,
+      canceled: false,
+    });
   }, exportFile);
   await exercise(page, exportFile);
+  await playlistExportBoundaryChecks(desktop, page);
   await preparationFailureChecks(page);
   const migrated = new DatabaseSync(join(profile, "library.sqlite"));
   assert.equal(
@@ -406,5 +411,44 @@ async function preparationFailureChecks(page) {
   await page.getByTitle("Music Library", { exact: true }).click();
   console.log(
     "PASS · SQLite legacy upgrade, revision conflicts, invalid IPC data and failed queue load retention",
+  );
+}
+
+async function playlistExportBoundaryChecks(desktop, page) {
+  const invalid = await page.evaluate(async () => {
+    for (const text of [
+      "{}",
+      " ".repeat(1024 * 1024 + 1),
+      JSON.stringify({
+        format: "smallkan-playlist",
+        version: 1,
+        playlist: { name: "Paths", trackIds: ["../../media"] },
+      }),
+    ]) {
+      try {
+        await window.localMusic.exportPlaylist(text);
+        return false;
+      } catch {
+        /* Expected bounded validation. */
+      }
+    }
+    return true;
+  });
+  assert.equal(invalid, true);
+  await desktop.evaluate(({ dialog }) => {
+    dialog.showSaveDialog = async () => ({ canceled: true });
+  });
+  const result = await page.evaluate(() =>
+    window.localMusic.exportPlaylist(
+      JSON.stringify({
+        format: "smallkan-playlist",
+        version: 1,
+        playlist: { name: "Cancelled", trackIds: [] },
+      }),
+    ),
+  );
+  assert.equal(result, false);
+  console.log(
+    "PASS · native playlist export rejects malformed/oversized/path input and respects save cancellation",
   );
 }

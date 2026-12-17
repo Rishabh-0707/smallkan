@@ -1,8 +1,24 @@
 import type { DeckID } from "./types";
+export interface SmartRules {
+  text: string;
+  genre: string;
+  minBpm: number | null;
+  maxBpm: number | null;
+  source: "all" | "local" | "practice";
+  favoritesOnly: boolean;
+  sort: "library" | "title" | "bpm";
+  limit: number;
+}
+export interface PlaylistExchange {
+  format: "smallkan-playlist";
+  version: 1;
+  playlist: Omit<Playlist, "id">;
+}
 export interface Playlist {
   id: string;
   name: string;
   trackIds: string[];
+  rules?: SmartRules;
 }
 export interface QueueItem {
   id: string;
@@ -24,6 +40,7 @@ export interface PreparationSnapshot {
 }
 export type PreparationAction =
   | { type: "create"; playlist: Playlist }
+  | { type: "rules"; id: string; rules: SmartRules }
   | { type: "rename"; id: string; name: string }
   | { type: "delete"; id: string }
   | { type: "add" | "remove"; id: string; trackId: string }

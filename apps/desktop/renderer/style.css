@@ -1703,3 +1703,26 @@ fieldset small {
   display: block;
   width: 100%;
 }
+
+.smart-rules {
+  border-top: 1px solid #343541;
+  align-items: end;
+}
+.smart-rules label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  color: #aaa9b9;
+}
+.smart-rules input[type="number"] {
+  width: 110px;
+}
+.smart-rules input[type="checkbox"] {
+  align-self: start;
+}
+.smart-rules p {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 4px 0;
+}

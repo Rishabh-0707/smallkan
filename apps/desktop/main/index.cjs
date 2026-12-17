@@ -204,11 +204,12 @@ async function analyze(bytes, requestId) {
   }
 }
 app.whenReady().then(async () => {
-  const { emptyPreparation, validPreparation } = await import(
-    pathToFileURL(
-      path.join(root, "packages/music-library/preparation-schema.mjs"),
-    ).href
-  );
+  const { emptyPreparation, validPreparation, validPlaylistExchange } =
+    await import(
+      pathToFileURL(
+        path.join(root, "packages/music-library/preparation-schema.mjs"),
+      ).href
+    );
   const home = app.getPath("userData");
   media = path.join(home, "audio");
   await fs.mkdir(media, { recursive: true });
@@ -281,6 +282,28 @@ app.whenReady().then(async () => {
       throw Error("Invalid analysis request");
     if (activeAnalysis?.requestId === requestId)
       activeAnalysis.child.kill("SIGKILL");
+  });
+  rpc("exportPlaylist", async (text) => {
+    if (
+      typeof text !== "string" ||
+      Buffer.byteLength(text, "utf8") > 1024 * 1024
+    )
+      throw Error("Playlist exceeds 1 MiB");
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw Error("Invalid playlist JSON");
+    }
+    if (!validPlaylistExchange(data)) throw Error("Invalid playlist");
+    const choice = await dialog.showSaveDialog(win, {
+      title: "Save playlist",
+      defaultPath: "smallkan-playlist.json",
+      filters: [{ name: "smallkan playlist", extensions: ["json"] }],
+    });
+    if (choice.canceled || !choice.filePath) return false;
+    await fs.writeFile(choice.filePath, JSON.stringify(data, null, 2), "utf8");
+    return true;
   });
   rpc("exportRecording", async (bytes, extension) => {
     if (

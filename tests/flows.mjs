@@ -1,3 +1,4 @@
+import { smartPlaylistChecks } from "./smart-playlists.mjs";
 import { preparationChecks } from "./preparation.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -191,6 +192,7 @@ export async function exercise(page, desktop = null) {
   await page.getByLabel("Edit bar 4", { exact: true }).click();
   assert.notEqual(await last.getAttribute("aria-pressed"), prior);
   await preparationChecks(page);
+  await smartPlaylistChecks(page, desktop);
   assert.deepEqual(errors, []);
   console.log(
     "PASS · deck playback, mode continuity, cue, loop, seek, EQ, crossfade, shortcut focus, pattern edit/save/restore, 16-voice pad bank, shared sequencer, recorded master PCM, import/deduplication, session recovery all eleven interactive lessons, and approved blend cancellation",

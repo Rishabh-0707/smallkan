@@ -1,26 +1,97 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { createServer } from "vite";
-const server = await createServer({
-  server: { port: 0, host: "127.0.0.1", watch: null, hmr: false },
-});
-const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 900);
+import { build } from "vite";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, join, extname, sep } from "node:path";
+let latest;
+const events = [];
+let server;
+const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 1200);
 if (!Number.isFinite(soakSeconds) || soakSeconds < 10 || soakSeconds > 3600)
   throw Error("SMALLKAN_SOAK_SECONDS must be 10–3600");
+const bundle = await mkdtemp(join(tmpdir(), "smallkan-soak-"));
 let browser;
 let deadline;
 try {
-  await server.listen();
+  // Serve an immutable bundle without a development client or live reload.
+  await build({
+    configFile: false,
+    logLevel: "warn",
+    base: "./",
+    publicDir: false,
+    worker: { format: "es" },
+    build: {
+      outDir: bundle,
+      emptyOutDir: true,
+      target: "es2022",
+      minify: false,
+      lib: {
+        entry: resolve("tests/reliability-entry.ts"),
+        formats: ["es"],
+        fileName: () => "engine.js",
+      },
+    },
+  });
+  server = createServer(async (req, res) => {
+    const name = new URL(req.url, "http://localhost").pathname;
+    if (name === "/") {
+      res
+        .writeHead(200, { "Content-Type": "text/html" })
+        .end(
+          '<button id="start" disabled>Start reliability test</button><script type="module">import {WebAudioEngine} from "/engine.js";const button=document.querySelector("button");button.disabled=false;button.onclick=async()=>{window.probeEngine=new WebAudioEngine();await window.probeEngine.ctx.resume();button.textContent="Running";};</script>',
+        );
+      return;
+    }
+    const file =
+      name === "/practice/0.wav"
+        ? resolve("public/practice/0.wav")
+        : resolve(bundle, "." + name);
+    if (name !== "/practice/0.wav" && !file.startsWith(bundle + sep)) {
+      res.writeHead(403).end();
+      return;
+    }
+    try {
+      res
+        .writeHead(200, {
+          "Content-Type":
+            extname(file) === ".wav" ? "audio/wav" : "text/javascript",
+        })
+        .end(await readFile(file));
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((r, j) =>
+    server.once("error", j).listen(0, "127.0.0.1", r),
+  );
   browser = await chromium.launch();
   deadline = setTimeout(() => void browser.close(), (soakSeconds + 45) * 1000);
   const page = await browser.newPage();
-  await page.goto(server.resolvedUrls.local[0]);
-  await page.getByText("Workspace ready", { exact: true }).waitFor();
-  await page.getByLabel("Play Deck A", { exact: true }).click();
-  await page.getByLabel("Pause Deck A", { exact: true }).click();
+  await page.goto("http://127.0.0.1:" + server.address().port);
+  page.on("framenavigated", (frame) =>
+    events.push({ type: "navigation", url: frame.url() }),
+  );
+  page.on("crash", () => events.push({ type: "crash" }));
+  await mkdir("test-results", { recursive: true });
+  await rm("test-results/reliability.json", { force: true });
+  await page.exposeFunction("reportReliability", async (report) => {
+    latest = report;
+    await writeFile(
+      "test-results/reliability-progress.json",
+      JSON.stringify(report, null, 2),
+    );
+    console.log(
+      `PROGRESS · ${report.elapsed.toFixed(1)}s · ${report.signalChecks}/${report.checks} nonzero output checks`,
+    );
+  });
+  await page
+    .getByRole("button", { name: "Start reliability test", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Running", exact: true }).waitFor();
   const result = await page.evaluate(async (soakSeconds) => {
-    const { WebAudioEngine } = await import("/packages/audio-engine/engine.ts");
-    const engine = new WebAudioEngine();
+    const engine = window.probeEngine;
     const track = {
       id: "test",
       title: "Test",
@@ -95,7 +166,7 @@ try {
       engine.seek("B", 2.5);
       if (!engine.sync("B"))
         throw Error("Dynamic-grid sync rejected a valid rate");
-      const { beatAt } = await import("/packages/audio-engine/grid.ts");
+      const { beatAt } = await import("/engine.js");
       const phaseA = beatAt(engine.channels.A.track, engine.channels.A.at) % 1;
       const phaseB = beatAt(engine.channels.B.track, engine.channels.B.at) % 1;
       const distance = Math.abs(phaseA - phaseB);
@@ -126,7 +197,7 @@ try {
       if (!engine.follow("A", true) || !engine.follow("B", true))
         throw Error("Continuous following was rejected");
       // Render a known changing-tempo pulse train through the same rate planner.
-      const { followPlan } = await import("/packages/audio-engine/follow.ts");
+      const { followPlan } = await import("/engine.js");
       const offline = new OfflineAudioContext(1, 48000 * 5, 48000);
       const pulse = offline.createBuffer(1, 48000 * 6, 48000);
       for (const when of [0, 0.5, 1, 1.5, 2, 2.6, 3.2, 3.8, 4.4, 5, 5.6]) {
@@ -204,6 +275,13 @@ try {
           await engine.pad(checks % 16);
         }
         checks++;
+        if (checks % 240 === 0)
+          await window.reportReliability({
+            elapsed: clock - started,
+            checks,
+            signalChecks,
+            diagnostics: engine.diagnostics.snapshot(),
+          });
       }
       if (signalChecks < checks * 0.9)
         throw Error("Output signal missing during soak");
@@ -319,11 +397,22 @@ try {
       sequence: false,
     },
   );
+  await writeFile(
+    "test-results/reliability.json",
+    JSON.stringify(result, null, 2),
+  );
   console.log(
     `PASS · transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
   );
+} catch (error) {
+  console.error(
+    "Reliability failure context",
+    JSON.stringify({ latest, events }),
+  );
+  throw error;
 } finally {
   clearTimeout(deadline);
   await browser?.close();
-  await server.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+  await rm(bundle, { recursive: true, force: true });
 }

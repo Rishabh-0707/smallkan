@@ -1,6 +1,6 @@
 # Local persistence
 
-The desktop main process opens library.sqlite in Electron's per-user application data directory. Schema version 1 enables WAL. The track table uses a SHA-256 hexadecimal primary key and a JSON metadata document. The JSON document contains title, artist, genre, decoded duration, BPM, key, first grid beat, status, analysis version and available confidence. The audio directory holds media copies named by their hashes.
+The desktop main process opens library.sqlite in Electron's per-user application data directory. Schema version 2 retains WAL and adds preparation storage. The track table uses a SHA-256 hexadecimal primary key and a JSON metadata document. The JSON document contains title, artist, genre, decoded duration, BPM, key, first grid beat, status, analysis version and available confidence. The audio directory holds media copies named by their hashes.
 
 track_search is an FTS5 table containing the same ID and searchable title, artist and genre. Import writes to a temporary media file and renames it before the metadata commit. Metadata and search entries change in one transaction using bound parameters. An interrupted write can leave an unreferenced audio copy. The content hash supports deduplication and stable deck references. Binary waveforms are derived from the two loaded buffers. Analysis estimates remain cached with each track. Practice tracks load from a bundled manifest.
 
@@ -29,3 +29,9 @@ Estimator provenance advances to spectral-grid-py/3 for complex-rhythm fallback.
 ## Pattern compatibility
 
 Saved patterns now include optional steps (16/32/64) and swing (0–0.5) fields. New patterns retain 64 cells per instrument while steps controls their active loop length. The loader accepts consistent legacy 16- or 32-cell rows, infers their active length, defaults swing to zero and repeats their note content into four bars. Shortening an active loop retains hidden cells. Existing volume, mute and solo values are preserved. The metronome reopens stopped and remains transient session state.
+
+## Version-two set preparation
+
+SQLite adds preparation(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL). The single document contains playlists with ordered track IDs, queue items with unique entry IDs, and recent playback-start records. Startup creates the table and initial document without rewriting track metadata or audio. Browser IndexedDB version two adds a preparation store while preserving tracks and audio. Version-change handlers close old connections. Blocked upgrades request closing older tabs.
+
+Shared schema validation bounds IDs, arrays, timestamps, names and a 1 MiB document. Native writes use parameterized compare-and-swap UPDATE against the expected revision. Browser writes compare revisions inside one read/write transaction. Renderer mutations serialize and retry conflicts three times. Queue entry IDs prevent a late successful load from deleting a subsequently requeued instance of the same track. Failed or superseded deck loads retain their entry. History stores wall-clock transport-start timestamps and makes no claims about listening duration.

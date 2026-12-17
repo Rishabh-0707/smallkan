@@ -15,3 +15,5 @@ Desktop hardening guidance is available in the [Electron security guide](https:/
 Key lock uses @soundtouchjs/worklet-base, @soundtouchjs/core and @soundtouchjs/interpolation-strategy-lanczos 2.1.1 under MPL-2.0. Their unmodified modules are bundled locally, without remote runtime downloads. The smallkan adapter and other project code retain MIT licensing. Full license text and notices are in public/licenses and copied into production builds.
 
 Corresponding source is available at upstream release v2.1.1, commit d9e39a7ddcf74c7a145bbba45856f30068c82b79. Retain these notices and source-access references with distribution. The processor URL remains same-origin under the existing CSP and Electron protocol.
+
+Preparation adds fixed loadPreparation/savePreparation IPC methods under existing sender checks. Shared validation caps playlists, references, queue items and recent events; rejects invalid IDs, duplicate references, invalid deck labels and timestamps; and bounds the serialized document to 1 MiB. Collection names render as escaped text. Revision conflicts cannot overwrite a newer document. Collection operations never unlink original or private audio files.

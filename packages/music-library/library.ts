@@ -1,3 +1,4 @@
+import type { Preparation, PreparationSnapshot } from "./preparation-types";
 import type { Track } from "./types";
 type Analysis = Pick<
   Track,
@@ -10,6 +11,11 @@ type Analysis = Pick<
   | "analyzedSeconds"
 >;
 interface LibraryIPC {
+  loadPreparation(): Promise<PreparationSnapshot>;
+  savePreparation(
+    data: Preparation,
+    revision: number,
+  ): Promise<PreparationSnapshot | null>;
   exportRecording(bytes: Uint8Array, extension: string): Promise<boolean>;
   list(q?: string): Promise<Track[]>;
   read(id: string): Promise<Uint8Array>;
@@ -24,14 +30,26 @@ declare global {
   }
 }
 let connection: Promise<IDBDatabase> | undefined;
-function database() {
+export function database() {
   return (connection ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("smallkan-library", 1);
+    const req = indexedDB.open("smallkan-library", 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore("tracks", { keyPath: "id" });
-      req.result.createObjectStore("audio");
+      if (!req.result.objectStoreNames.contains("tracks"))
+        req.result.createObjectStore("tracks", { keyPath: "id" });
+      if (!req.result.objectStoreNames.contains("audio"))
+        req.result.createObjectStore("audio");
+      if (!req.result.objectStoreNames.contains("preparation"))
+        req.result.createObjectStore("preparation");
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onblocked = () =>
+      reject(Error("Close older smallkan tabs to upgrade the local library"));
+    req.onsuccess = () => {
+      req.result.onversionchange = () => {
+        req.result.close();
+        connection = undefined;
+      };
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
   }));
 }

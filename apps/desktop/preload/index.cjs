@@ -5,6 +5,8 @@ const call =
     ipcRenderer.invoke("library:" + name, ...args);
 contextBridge.exposeInMainWorld("localMusic", {
   list: call("list"),
+  loadPreparation: call("loadPreparation"),
+  savePreparation: call("savePreparation"),
   read: call("read"),
   put: call("put"),
   update: call("update"),

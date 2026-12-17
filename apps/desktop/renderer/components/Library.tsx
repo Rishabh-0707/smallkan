@@ -16,6 +16,8 @@ import {
   audio,
   applyTransition,
   cancelFade,
+  changePreparation,
+  loadNext,
   favorite,
   importFiles,
   lessons,
@@ -64,10 +66,14 @@ export function ImportButton() {
 }
 export function Library({ full = false }: { full?: boolean }) {
   const tracks = useStudio((s) => s.tracks),
-    fav = useStudio((s) => s.fav);
+    fav = useStudio((s) => s.fav),
+    prep = useStudio((s) => s.preparation),
+    ready = useStudio((s) => s.prepReady),
+    queueLoading = useStudio((s) => s.queueLoading);
   useStudio((s) => s.rev);
   const [q, setQ] = useState(""),
     [tab, setTab] = useState("All tracks"),
+    [name, setName] = useState(""),
     [sort, setSort] = useState(false),
     [filtered, setFiltered] = useState<string[] | null>(null);
   useEffect(() => {
@@ -85,7 +91,20 @@ export function Library({ full = false }: { full?: boolean }) {
       active = false;
     };
   }, [q, tracks]);
-  let rows = tracks.filter(
+  const playlist = prep.playlists.find((p) => tab === p.id);
+  const ordered =
+    tab === "Queue"
+      ? prep.queue.map((q) => q.trackId)
+      : tab === "Recently played"
+        ? prep.recent.map((e) => e.trackId)
+        : playlist?.trackIds;
+  const collection = ordered
+    ? ordered.flatMap((id) => {
+        const track = tracks.find((t) => t.id === id);
+        return track ? [track] : [];
+      })
+    : tracks;
+  let rows = collection.filter(
     (t) =>
       (filtered && t.source === "local"
         ? filtered.includes(t.id)
@@ -93,10 +112,11 @@ export function Library({ full = false }: { full?: boolean }) {
             .join(" ")
             .toLowerCase()
             .includes(q.toLowerCase())) &&
-      (tab === "All tracks" ||
+      (!!ordered ||
+        tab === "All tracks" ||
         (tab === "Favorites" ? fav.includes(t.id) : t.source === "local")),
   );
-  if (sort)
+  if (sort && !ordered)
     rows = rows.toSorted((a, b) => (a.bpm ?? Infinity) - (b.bpm ?? Infinity));
   return (
     <section
@@ -118,7 +138,13 @@ export function Library({ full = false }: { full?: boolean }) {
       </div>
       <div className="library-tools">
         <div className="tabs">
-          {["All tracks", "Favorites", "Imports"].map((s) => (
+          {[
+            "All tracks",
+            "Favorites",
+            "Imports",
+            "Queue",
+            "Recently played",
+          ].map((s) => (
             <button
               key={s}
               className={s === tab ? "selected" : ""}
@@ -138,6 +164,120 @@ export function Library({ full = false }: { full?: boolean }) {
           />
         </label>
       </div>
+      <div className="collection-tools">
+        <select
+          aria-label="Playlist"
+          value={playlist?.id ?? ""}
+          onChange={(e) => {
+            setTab(e.target.value || "All tracks");
+            setName("");
+          }}
+        >
+          <option value="">Choose playlist</option>
+          {prep.playlists.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Playlist name"
+          placeholder={playlist?.name ?? "New playlist name"}
+          maxLength={80}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button
+          disabled={!ready || !name.trim()}
+          onClick={async () => {
+            const id = crypto.randomUUID();
+            if (
+              await changePreparation({
+                type: "create",
+                playlist: { id, name, trackIds: [] },
+              })
+            ) {
+              setTab(id);
+              setName("");
+            }
+          }}
+        >
+          Create playlist
+        </button>
+        {playlist && (
+          <>
+            <button
+              disabled={!ready || !name.trim()}
+              onClick={async () => {
+                if (
+                  await changePreparation({
+                    type: "rename",
+                    id: playlist.id,
+                    name,
+                  })
+                )
+                  setName("");
+              }}
+            >
+              Rename playlist
+            </button>
+            <button
+              disabled={!ready}
+              onClick={async () => {
+                if (
+                  await changePreparation({ type: "delete", id: playlist.id })
+                )
+                  setTab("All tracks");
+              }}
+            >
+              Delete playlist
+            </button>
+          </>
+        )}
+        {tab === "Queue" &&
+          deckIDs.map((id) => (
+            <button
+              key={id}
+              disabled={!ready || !!queueLoading || !prep.queue.length}
+              onClick={() => void loadNext(id)}
+            >
+              Load next into Deck {id}
+            </button>
+          ))}
+      </div>
+      {tab === "Queue" && (
+        <p className="collection-note">
+          Load next replaces the selected deck and leaves it paused. Successful
+          loads remove the queue entry.
+        </p>
+      )}
+      {playlist && (
+        <p className="collection-note">
+          Playlist edits change saved references and preserve your audio files.
+        </p>
+      )}
+      {ordered
+        ?.filter((id) => !tracks.some((t) => t.id === id))
+        .map((id) => (
+          <div className="collection-tools" key={id}>
+            Unavailable track · {id}
+            <button
+              onClick={() =>
+                void changePreparation(
+                  playlist
+                    ? { type: "remove", id: playlist.id, trackId: id }
+                    : {
+                        type: "dequeue",
+                        id: prep.queue.find((q) => q.trackId === id)?.id ?? "",
+                      },
+                )
+              }
+              disabled={!ready || tab === "Recently played"}
+            >
+              Remove unavailable entry
+            </button>
+          </div>
+        ))}
       <div className="table-wrap">
         <table>
           <thead>
@@ -146,13 +286,18 @@ export function Library({ full = false }: { full?: boolean }) {
               <th>Track title</th>
               {full && <th>Genre</th>}
               <th>
-                <button className="thbtn" onClick={() => setSort(!sort)}>
+                <button
+                  className="thbtn"
+                  disabled={!!ordered}
+                  onClick={() => setSort(!sort)}
+                >
                   BPM {sort ? "↑" : ""}
                 </button>
               </th>
               <th>Key</th>
               <th>Time</th>
               <th>Load</th>
+              <th>Set preparation</th>
               <th />
             </tr>
           </thead>
@@ -226,6 +371,119 @@ export function Library({ full = false }: { full?: boolean }) {
                         {id}
                       </button>
                     ))}
+                  </div>
+                </td>
+                <td>
+                  <div className="preparation-actions">
+                    <button
+                      aria-label={"Queue " + t.title}
+                      disabled={
+                        !ready || prep.queue.some((q) => q.trackId === t.id)
+                      }
+                      onClick={() =>
+                        void changePreparation({
+                          type: "enqueue",
+                          item: { id: crypto.randomUUID(), trackId: t.id },
+                        })
+                      }
+                    >
+                      + Queue
+                    </button>
+                    <select
+                      aria-label={"Add " + t.title + " to playlist"}
+                      disabled={!ready || !prep.playlists.length}
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value)
+                          void changePreparation({
+                            type: "add",
+                            id: e.target.value,
+                            trackId: t.id,
+                          });
+                      }}
+                    >
+                      <option value="">+ Playlist</option>
+                      {prep.playlists.map((p) => (
+                        <option
+                          key={p.id}
+                          value={p.id}
+                          disabled={p.trackIds.includes(t.id)}
+                        >
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    {(playlist || tab === "Queue") && (
+                      <>
+                        {([-1, 1] as const).map((direction) => (
+                          <button
+                            key={direction}
+                            aria-label={
+                              (direction === -1 ? "Move up " : "Move down ") +
+                              t.title
+                            }
+                            disabled={
+                              !ready ||
+                              ordered?.indexOf(t.id) ===
+                                (direction === -1
+                                  ? 0
+                                  : (ordered?.length ?? 0) - 1)
+                            }
+                            onClick={() =>
+                              void changePreparation(
+                                playlist
+                                  ? {
+                                      type: "move",
+                                      id: playlist.id,
+                                      trackId: t.id,
+                                      direction,
+                                    }
+                                  : {
+                                      type: "moveQueue",
+                                      id: prep.queue.find(
+                                        (q) => q.trackId === t.id,
+                                      )!.id,
+                                      direction,
+                                    },
+                              )
+                            }
+                          >
+                            {direction === -1 ? "↑" : "↓"}
+                          </button>
+                        ))}
+                        <button
+                          aria-label={"Remove " + t.title + " from collection"}
+                          disabled={!ready}
+                          onClick={() =>
+                            void changePreparation(
+                              playlist
+                                ? {
+                                    type: "remove",
+                                    id: playlist.id,
+                                    trackId: t.id,
+                                  }
+                                : {
+                                    type: "dequeue",
+                                    id: prep.queue.find(
+                                      (q) => q.trackId === t.id,
+                                    )!.id,
+                                  },
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                    {tab === "Recently played" && (
+                      <small>
+                        {new Date(
+                          prep.recent.find((e) => e.trackId === t.id)!.at,
+                        ).toLocaleString()}{" "}
+                        · Deck{" "}
+                        {prep.recent.find((e) => e.trackId === t.id)!.deckId}
+                      </small>
+                    )}
                   </div>
                 </td>
                 <td>

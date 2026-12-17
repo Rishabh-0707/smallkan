@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { _electron as electron } from "playwright";
 import { mkdtemp, mkdir, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,6 +6,11 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { exercise } from "./flows.mjs";
 const profile = await mkdtemp(join(tmpdir(), "smallkan-test-"));
+const legacy = new DatabaseSync(join(profile, "library.sqlite"));
+legacy.exec(
+  "CREATE TABLE track(id TEXT PRIMARY KEY,meta TEXT NOT NULL);CREATE TABLE migration_sentinel(value TEXT);INSERT INTO migration_sentinel VALUES('original metadata');PRAGMA user_version=1",
+);
+legacy.close();
 let desktop;
 try {
   desktop = await electron.launch({
@@ -27,6 +33,14 @@ try {
     dialog.showSaveDialog = async () => ({ filePath: file, canceled: false });
   }, exportFile);
   await exercise(page, exportFile);
+  await preparationFailureChecks(page);
+  const migrated = new DatabaseSync(join(profile, "library.sqlite"));
+  assert.equal(
+    migrated.prepare("SELECT value FROM migration_sentinel").get().value,
+    "original metadata",
+  );
+  assert.equal(migrated.prepare("PRAGMA user_version").get().user_version, 2);
+  migrated.close();
   await recoveryChecks(desktop, page);
   await cancellationChecks(desktop, page, profile);
   await dynamicGridChecks(page);
@@ -336,5 +350,61 @@ async function keyLockChecks(page) {
   await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
   console.log(
     "PASS · Electron key-lock worklet registration, controls, rate changes, repeated pause/resume and manual bypass",
+  );
+}
+
+async function preparationFailureChecks(page) {
+  const original = await page.evaluate(() =>
+    window.localMusic.loadPreparation(),
+  );
+  const saved = await page.evaluate(async (original) => {
+    const data = {
+      ...original.data,
+      queue: [
+        { id: crypto.randomUUID(), trackId: "practice-999" },
+        ...original.data.queue,
+      ],
+    };
+    const saved = await window.localMusic.savePreparation(
+      data,
+      original.revision,
+    );
+    const conflict = await window.localMusic.savePreparation(
+      original.data,
+      original.revision,
+    );
+    if (conflict !== null) throw Error("Stale revision overwrote newer queue");
+    let rejected = false;
+    try {
+      await window.localMusic.savePreparation(
+        { ...data, queue: [{ id: "bad", trackId: "../../file" }] },
+        saved.revision,
+      );
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) throw Error("Invalid queue accepted");
+    return saved;
+  }, original);
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByTitle("Music Library", { exact: true }).click();
+  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Load next into Deck A", exact: true })
+    .click();
+  const retained = await page.evaluate(() =>
+    window.localMusic.loadPreparation(),
+  );
+  assert.deepEqual(retained.data.queue, saved.data.queue);
+  await page.evaluate(async (original) => {
+    const current = await window.localMusic.loadPreparation();
+    await window.localMusic.savePreparation(original.data, current.revision);
+  }, original);
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByTitle("Music Library", { exact: true }).click();
+  console.log(
+    "PASS · SQLite legacy upgrade, revision conflicts, invalid IPC data and failed queue load retention",
   );
 }

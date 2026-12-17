@@ -383,6 +383,7 @@ export interface AudioEngine {
 }
 export class WebAudioEngine implements AudioEngine {
   onTransportEnd = () => {};
+  onTrackStarted: (id: DeckID, track: Track) => void = () => {};
   onFollowError: (reason: string) => void = () => {};
   onKeyLockError: (reason: string) => void = () => {};
   diagnostics = new AudioDiagnostics();
@@ -533,6 +534,7 @@ export class WebAudioEngine implements AudioEngine {
       }
       if (ch.followBpm !== null) this.alignToMaster(id);
       ch.play();
+      if (ch.playing && ch.track) this.onTrackStarted(id, ch.track);
     }
   }
   seek(id: DeckID, s: number) {

@@ -2505,3 +2505,7 @@ The final product vision includes every module and feature described above.
 Build smallkan as a scalable, extensible, hardware-optional AI DJ workstation that enables beginners to learn and professionals to create.
 
 Start by inspecting the repository, then proceed with actual implementation.
+
+## Implemented increment · local set preparation
+
+Ordered local playlists, a manually consumed next-track queue, and latest distinct playback-start history now have working library controls and restart persistence. Bounded revisioned documents preserve existing media through schema upgrades. The complete original product scope above remains applicable. Smart playlists, file exchange, automatic set progression and session replay remain planned.

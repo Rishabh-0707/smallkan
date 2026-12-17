@@ -209,3 +209,11 @@ Start metronome plays an original synthesized quarter-note click with a bar acce
 The musical scheduler uses AudioContext time and reschedules future notes on tempo, length or swing edits. Already due step indices are retained to prevent duplicate hits during live edits. Newly enabled transport joins the next unscheduled clock step. Metering and recording remain connected to actual audio.
 
 Rhythm scheduling uses a 200 ms look-ahead. Step, mute, solo and volume edits reschedule future notes. Sounding one-shots finish naturally.
+
+## Playlists and set preparation
+
+The library includes local playlists, a next-track queue and Recently played. Create a playlist with its name, add tracks using each row's playlist selector, and choose it from the Playlist menu. Move tracks with the up/down controls. Rename or delete a playlist using its toolbar. Deletion removes references and preserves media.
+
+Use + Queue on any track, then open Queue to reorder or remove entries. Load next into Deck A/B replaces that deck and leaves it paused. Only a successful load consumes its exact queue entry. Missing media, unavailable tracks and interrupted loads retain the entry for recovery. Queue loading is serialized. Recently played keeps the latest explicit playback start for each of the last 100 distinct tracks, including deck and local timestamp. Loading alone adds no history. Resume counts as a new start.
+
+Preparation persists in desktop SQLite or browser IndexedDB, with version-two upgrades preserving existing library media and metadata. Limits are 100 playlists, 2,000 references per playlist, 500 unique queued tracks and 1 MiB per preparation document. Names are limited to 80 characters. Revision checks retry conflicting writes against the latest data. Another open window refreshes its collection view on its next edit or reload. This milestone supports manual queue loading; continuous autoplay, smart playlists and playlist file exchange remain planned.

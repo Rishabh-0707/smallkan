@@ -2508,4 +2508,8 @@ Start by inspecting the repository, then proceed with actual implementation.
 
 ## Implemented increment · local set preparation
 
-Ordered local playlists, a manually consumed next-track queue, and latest distinct playback-start history now have working library controls and restart persistence. Bounded revisioned documents preserve existing media through schema upgrades. The complete original product scope above remains applicable. Smart playlists, file exchange, automatic set progression and session replay remain planned.
+Ordered local playlists, a manually consumed next-track queue, and latest distinct playback-start history now have working library controls and restart persistence. Bounded revisioned documents preserve existing media through schema upgrades. The complete original product scope above remains applicable. Smart playlists and versioned JSON exchange are implemented in the increment below. Automatic set progression and session replay remain planned.
+
+## Implemented increment · smart playlists and exchange
+
+Saved smart-playlist rules select real local/practice metadata and favorites using bounded AND filters, ordering and limits. Versioned smallkan JSON imports/exports manual ordered references or smart rules, retaining missing media references and generating fresh playlist identities. Third-party playlist formats, automatic set progression and session replay remain future work. The full product scope above is preserved.

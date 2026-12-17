@@ -28,6 +28,7 @@ export function reducePreparation(
         ],
       };
       break;
+    case "rules":
     case "rename":
     case "delete":
     case "add":
@@ -36,6 +37,12 @@ export function reducePreparation(
       const playlist = data.playlists.find((p) => p.id === action.id);
       if (!playlist) throw Error("Playlist no longer exists");
       let next = playlist;
+      if (["add", "remove", "move"].includes(action.type) && playlist.rules)
+        throw Error(
+          "Smart playlists update from rules. Edit the rules instead.",
+        );
+      if (action.type === "rules")
+        next = { ...playlist, trackIds: [], rules: action.rules };
       if (action.type === "rename")
         next = { ...playlist, name: action.name.trim() };
       if (action.type === "add")

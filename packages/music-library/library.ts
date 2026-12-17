@@ -11,6 +11,7 @@ type Analysis = Pick<
   | "analyzedSeconds"
 >;
 interface LibraryIPC {
+  exportPlaylist(text: string): Promise<boolean>;
   loadPreparation(): Promise<PreparationSnapshot>;
   savePreparation(
     data: Preparation,

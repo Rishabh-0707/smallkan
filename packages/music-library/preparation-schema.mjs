@@ -22,21 +22,7 @@ export function validPreparation(data) {
     data.recent.length > 100
   )
     return false;
-  if (
-    !data.playlists.every(
-      (p) =>
-        p &&
-        id(p.id) &&
-        typeof p.name === "string" &&
-        p.name.trim().length > 0 &&
-        p.name.length <= 80 &&
-        Array.isArray(p.trackIds) &&
-        p.trackIds.length <= 2000 &&
-        p.trackIds.every(trackId) &&
-        unique(p.trackIds),
-    )
-  )
-    return false;
+  if (!data.playlists.every(validPlaylist)) return false;
   if (!unique(data.playlists.map((p) => p.id))) return false;
   if (
     !data.queue.every((q) => q && id(q.id) && trackId(q.trackId)) ||
@@ -56,5 +42,72 @@ export function validPreparation(data) {
     !unique(data.recent.map((e) => e.trackId))
   )
     return false;
-  return JSON.stringify(data).length <= 1024 * 1024;
+  return new TextEncoder().encode(JSON.stringify(data)).length <= 1024 * 1024;
+}
+
+const keys = (data, allowed) =>
+  Object.keys(data).every((k) => allowed.includes(k));
+export function validRules(r) {
+  return (
+    !!r &&
+    typeof r === "object" &&
+    keys(r, [
+      "text",
+      "genre",
+      "minBpm",
+      "maxBpm",
+      "source",
+      "favoritesOnly",
+      "sort",
+      "limit",
+    ]) &&
+    typeof r.text === "string" &&
+    r.text.length <= 100 &&
+    typeof r.genre === "string" &&
+    r.genre.length <= 80 &&
+    [r.minBpm, r.maxBpm].every(
+      (n) =>
+        n === null ||
+        (typeof n === "number" && Number.isFinite(n) && n >= 30 && n <= 300),
+    ) &&
+    (r.minBpm === null || r.maxBpm === null || r.minBpm <= r.maxBpm) &&
+    ["all", "local", "practice"].includes(r.source) &&
+    typeof r.favoritesOnly === "boolean" &&
+    ["library", "title", "bpm"].includes(r.sort) &&
+    Number.isInteger(r.limit) &&
+    r.limit >= 1 &&
+    r.limit <= 2000
+  );
+}
+export function validPlaylist(p) {
+  return (
+    !!p &&
+    typeof p === "object" &&
+    keys(p, ["id", "name", "trackIds", "rules"]) &&
+    id(p.id) &&
+    typeof p.name === "string" &&
+    p.name.trim().length > 0 &&
+    p.name.length <= 80 &&
+    Array.isArray(p.trackIds) &&
+    p.trackIds.length <= 2000 &&
+    p.trackIds.every(trackId) &&
+    unique(p.trackIds) &&
+    (p.rules === undefined || (validRules(p.rules) && p.trackIds.length === 0))
+  );
+}
+export function validPlaylistExchange(data) {
+  return (
+    !!data &&
+    typeof data === "object" &&
+    keys(data, ["format", "version", "playlist"]) &&
+    data.format === "smallkan-playlist" &&
+    data.version === 1 &&
+    !!data.playlist &&
+    typeof data.playlist === "object" &&
+    keys(data.playlist, ["name", "trackIds", "rules"]) &&
+    validPlaylist({
+      ...data.playlist,
+      id: "00000000-0000-4000-8000-000000000000",
+    })
+  );
 }

@@ -1,3 +1,10 @@
+import { SmartPlaylist } from "./SmartPlaylist";
+import {
+  playlistTrackIds,
+  defaultRules,
+  decodePlaylist,
+  exportPlaylist,
+} from "../../../../packages/music-library/playlists";
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
@@ -70,6 +77,7 @@ export function Library({ full = false }: { full?: boolean }) {
     prep = useStudio((s) => s.preparation),
     ready = useStudio((s) => s.prepReady),
     queueLoading = useStudio((s) => s.queueLoading);
+  const playlistFile = useRef<HTMLInputElement>(null);
   useStudio((s) => s.rev);
   const [q, setQ] = useState(""),
     [tab, setTab] = useState("All tracks"),
@@ -97,10 +105,13 @@ export function Library({ full = false }: { full?: boolean }) {
       ? prep.queue.map((q) => q.trackId)
       : tab === "Recently played"
         ? prep.recent.map((e) => e.trackId)
-        : playlist?.trackIds;
+        : playlist
+          ? playlistTrackIds(playlist, tracks, fav)
+          : undefined;
+  const byId = new Map(tracks.map((track) => [track.id, track]));
   const collection = ordered
     ? ordered.flatMap((id) => {
-        const track = tracks.find((t) => t.id === id);
+        const track = byId.get(id);
         return track ? [track] : [];
       })
     : tracks;
@@ -164,7 +175,46 @@ export function Library({ full = false }: { full?: boolean }) {
           />
         </label>
       </div>
+      <input
+        ref={playlistFile}
+        data-testid="playlist-import"
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          try {
+            if (file.size > 1024 * 1024) throw Error("Playlist exceeds 1 MiB");
+            const playlist = decodePlaylist(
+              await file.text(),
+              crypto.randomUUID(),
+            );
+            if (await changePreparation({ type: "create", playlist })) {
+              setTab(playlist.id);
+              setName("");
+              const missing = playlist.trackIds.filter(
+                (id) => !byId.has(id),
+              ).length;
+              notify(
+                "Playlist imported" +
+                  (missing
+                    ? ` · ${missing} unavailable references retained`
+                    : ""),
+              );
+            }
+          } catch (error) {
+            notify(
+              error instanceof Error ? error.message : "Cannot import playlist",
+            );
+          }
+        }}
+      />
       <div className="collection-tools">
+        <button disabled={!ready} onClick={() => playlistFile.current?.click()}>
+          Import playlist
+        </button>
         <select
           aria-label="Playlist"
           value={playlist?.id ?? ""}
@@ -204,6 +254,23 @@ export function Library({ full = false }: { full?: boolean }) {
         >
           Create playlist
         </button>
+        <button
+          disabled={!ready || !name.trim()}
+          onClick={async () => {
+            const id = crypto.randomUUID();
+            if (
+              await changePreparation({
+                type: "create",
+                playlist: { id, name, trackIds: [], rules: defaultRules() },
+              })
+            ) {
+              setTab(id);
+              setName("");
+            }
+          }}
+        >
+          Create smart playlist
+        </button>
         {playlist && (
           <>
             <button
@@ -232,6 +299,23 @@ export function Library({ full = false }: { full?: boolean }) {
             >
               Delete playlist
             </button>
+            <button
+              disabled={!ready}
+              onClick={async () => {
+                try {
+                  if (await exportPlaylist(playlist))
+                    notify("Playlist exported");
+                } catch (error) {
+                  notify(
+                    error instanceof Error
+                      ? error.message
+                      : "Cannot export playlist",
+                  );
+                }
+              }}
+            >
+              Export playlist
+            </button>
           </>
         )}
         {tab === "Queue" &&
@@ -245,6 +329,9 @@ export function Library({ full = false }: { full?: boolean }) {
             </button>
           ))}
       </div>
+      {playlist?.rules && (
+        <SmartPlaylist key={playlist.id} playlist={playlist} ready={ready} />
+      )}
       {tab === "Queue" && (
         <p className="collection-note">
           Load next replaces the selected deck and leaves it paused. Successful
@@ -257,7 +344,7 @@ export function Library({ full = false }: { full?: boolean }) {
         </p>
       )}
       {ordered
-        ?.filter((id) => !tracks.some((t) => t.id === id))
+        ?.filter((id) => !byId.has(id))
         .map((id) => (
           <div className="collection-tools" key={id}>
             Unavailable track · {id}
@@ -407,13 +494,13 @@ export function Library({ full = false }: { full?: boolean }) {
                         <option
                           key={p.id}
                           value={p.id}
-                          disabled={p.trackIds.includes(t.id)}
+                          disabled={!!p.rules || p.trackIds.includes(t.id)}
                         >
                           {p.name}
                         </option>
                       ))}
                     </select>
-                    {(playlist || tab === "Queue") && (
+                    {((playlist && !playlist.rules) || tab === "Queue") && (
                       <>
                         {([-1, 1] as const).map((direction) => (
                           <button
@@ -505,9 +592,11 @@ export function Library({ full = false }: { full?: boolean }) {
             <p>
               {q
                 ? "No matching tracks"
-                : tab === "Favorites"
-                  ? "Favorite a track using its row number."
-                  : "Import audio to fill this collection."}
+                : playlist?.rules
+                  ? "No tracks match these rules."
+                  : tab === "Favorites"
+                    ? "Favorite a track using its row number."
+                    : "Import audio to fill this collection."}
             </p>
           </div>
         )}

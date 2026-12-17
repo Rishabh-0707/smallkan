@@ -134,7 +134,7 @@ Open a local track's metadata dialog and choose Cancel analysis while its job is
 
 Automatic retries apply to worker failures and timeouts. The serial queue stays bounded to one active analysis, including its retry waits. Attempt counts are cumulative across explicit runs. A completed silent or ambiguous analysis stays completed with unknown fields. Restart recovery requires an explicit Retry action.
 
-The reliability command now defaults to a fifteen-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
+The reliability command now defaults to a twenty-minute dual-deck and sequencer soak after the transport regressions. It checks clock continuity, loop bounds and measured output every 250 ms, changes the crossfader/EQ, triggers pads and verifies disposal. Configure 10–3600 seconds with an environment variable.
 
 ```sh
 SMALLKAN_SOAK_SECONDS=600 npm run test:reliability
@@ -156,7 +156,7 @@ Open Studio settings for Audio interruption diagnostics. The session counters re
 
 These software observations identify potential interruption causes. Device-level underrun counters and perceptual dropout evaluation require native integration and listening tests. Intentional suspension and deliberately blocked JavaScript can produce diagnostic events.
 
-The default reliability run is now fifteen minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
+The default reliability run is now twenty minutes. It uses tempo-change grids, exercises sync, induces a context pause and delayed scheduler to test diagnostics, then monitors dual decks and sequencer with output checks. Configure 10–3600 seconds with SMALLKAN_SOAK_SECONDS.
 
 The verified five-minute run completed 300.1 seconds with 1191/1191 nonzero output checks, zero late sequencer steps and zero observed audio-clock stalls during the monitored interval.
 
@@ -172,7 +172,7 @@ Manual tempo adjustment and Sync release following. An edited map outside the su
 
 Following uses a bounded 750 ms look-ahead, refreshed on a 24 ms timer. Position integration and automation share one AudioContext timestamp. Settings diagnostics count exhausted follower scheduling horizons. A long UI stall can outlast the horizon and requires re-syncing or restarting following.
 
-The reliability test now defaults to ten minutes, checking source beat phase through tempo changes and loop wraps, periodically changing master BPM, measuring master output and checking cleanup. It also renders a known variable-tempo pulse train offline and checks the output against evenly spaced master beats.
+The reliability test now defaults to twenty minutes, checking source beat phase through tempo changes and loop wraps, periodically changing master BPM, measuring master output and checking cleanup. It also renders a known variable-tempo pulse train offline and checks the output against evenly spaced master beats.
 
 The ten-minute continuous-following regression passed for 600.1 seconds with 2344/2344 nonzero output checks, no beat-phase failures and zero sequencer, clock-stall or follower-deadline events during the monitored run. Device listening remains pending.
 
@@ -192,7 +192,7 @@ Python estimator spectral-grid-py/3 retains the precise regular-pulse detector a
 
 New fixtures combine swung hats, missing kicks, snares and syncopated ghost notes. Tests require known change times within one second and tempos within 2 BPM. Constant complex rhythms must keep an empty change map. These are synthetic regression tolerances, and broader music accuracy remains unverified. Analysis still covers the first 90 seconds, bounds estimates to 65–185 BPM, suppresses octave ambiguities and preserves manual corrections. Review estimated maps before performing.
 
-The reliability command now runs fifteen minutes by default with both key locks and master following active. It checks measured output, source beat phase, loop boundaries, master changes, processor buffering and cleanup. Short-block supply is bounded in the test and its actual counts are reported.
+The reliability command now runs twenty minutes by default with both key locks and master following active. It checks measured output, source beat phase, loop boundaries, master changes, processor buffering and cleanup. Short-block supply is bounded in the test and its actual counts are reported.
 
 Pitch-preservation renders also pass at the 0.75× and 1.25× rate endpoints. Processor supply counters describe the lifetime of the current worklet and restart when that processor is recreated.
 
@@ -216,4 +216,12 @@ The library includes local playlists, a next-track queue and Recently played. Cr
 
 Use + Queue on any track, then open Queue to reorder or remove entries. Load next into Deck A/B replaces that deck and leaves it paused. Only a successful load consumes its exact queue entry. Missing media, unavailable tracks and interrupted loads retain the entry for recovery. Queue loading is serialized. Recently played keeps the latest explicit playback start for each of the last 100 distinct tracks, including deck and local timestamp. Loading alone adds no history. Resume counts as a new start.
 
-Preparation persists in desktop SQLite or browser IndexedDB, with version-two upgrades preserving existing library media and metadata. Limits are 100 playlists, 2,000 references per playlist, 500 unique queued tracks and 1 MiB per preparation document. Names are limited to 80 characters. Revision checks retry conflicting writes against the latest data. Another open window refreshes its collection view on its next edit or reload. This milestone supports manual queue loading; continuous autoplay, smart playlists and playlist file exchange remain planned.
+Preparation persists in desktop SQLite or browser IndexedDB, with version-two upgrades preserving existing library media and metadata. Limits are 100 playlists, 2,000 references per playlist, 500 unique queued tracks and 1 MiB per preparation document. Names are limited to 80 characters. Revision checks retry conflicting writes against the latest data. Another open window refreshes its collection view on its next edit or reload. This milestone supports manual queue loading; continuous autoplay remains planned.
+
+## Smart playlists and playlist files
+
+Enter a playlist name and choose Create smart playlist. Edit its rules and press Save rules. Text searches title/artist/genre, and genre uses a case-insensitive substring. Source, favorites-only, minimum/maximum BPM, result order and maximum track count combine with AND. Empty text and BPM fields leave those filters open. A BPM bound excludes unknown or nonfinite tempos; estimates retain their original provenance. Rules use the stored base BPM, including on dynamic-tempo tracks. Results update from the current library and favorites, ordered before the 1–2,000 track limit. Manual add/remove/reorder controls apply to regular playlists. Smart results can still load into a deck or enter the queue.
+
+Export playlist saves a version-one smallkan JSON document. Desktop uses a native save dialog and browser preview downloads the file. Import playlist accepts these files up to 1 MiB and creates a new playlist with a fresh ID, preserving existing playlists. A regular file preserves ordered content-hash/practice IDs, including unavailable references. Import the matching media separately to resolve missing local IDs. A smart file preserves its rules and reevaluates against this device's library and favorites. It does not freeze the exporting device's results. The file contains no audio, paths or remote media links. M3U/PLS and other applications' playlist formats are unsupported.
+
+Rule data is additive to the version-two preparation document. Existing regular playlists remain readable. Both renderer and desktop validate rules and file structure. New dependencies and runtime services are unnecessary. The default `npm run test:reliability` now runs for twenty minutes. Override it with `SMALLKAN_SOAK_SECONDS` (10–3,600 seconds supported). Physical output listening and key-lock latency compensation remain separate release checks.

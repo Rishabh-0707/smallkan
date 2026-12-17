@@ -1,3 +1,12 @@
+import {
+  emptyPreparation,
+  readPreparation,
+  mutatePreparation,
+} from "../../../packages/music-library/preparation";
+import type {
+  Preparation,
+  PreparationAction,
+} from "../../../packages/music-library/preparation-types";
 import { validateTempoChanges } from "../../../packages/audio-engine/grid";
 import { create } from "zustand";
 import {
@@ -111,6 +120,9 @@ export const lessons = [
   ],
 ] as const;
 interface State {
+  preparation: Preparation;
+  prepReady: boolean;
+  queueLoading: DeckID | null;
   rev: number;
   tracks: Track[];
   view: View;
@@ -130,6 +142,9 @@ interface State {
   ready: boolean;
 }
 export const useStudio = create<State>(() => ({
+  preparation: emptyPreparation(),
+  prepReady: false,
+  queueLoading: null,
   rev: 0,
   tracks: [],
   view: "Mix Studio",
@@ -152,6 +167,12 @@ export const state = useStudio.getState,
   patch = useStudio.setState;
 export const refresh = () => patch((s) => ({ rev: s.rev + 1 }));
 audio.onTransportEnd = refresh;
+audio.onTrackStarted = (id, track) => {
+  void changePreparation({
+    type: "played",
+    event: { trackId: track.id, deckId: id, at: Date.now() },
+  });
+};
 audio.onFollowError = notify;
 audio.onKeyLockError = notify;
 let flash: ReturnType<typeof setTimeout>,
@@ -247,9 +268,12 @@ export async function loadDeck(id: DeckID, t: Track, remember = true) {
         note("load" + id);
       }
       refresh();
+      return true;
     }
+    return false;
   } catch (e) {
     notify("Cannot load " + t.title + " · " + message(e));
+    return false;
   }
 }
 export async function boot() {
@@ -263,6 +287,11 @@ export async function boot() {
     let local: Track[] = [];
     try {
       local = await recoverAnalysisJobs();
+    } catch (e) {
+      notify(message(e));
+    }
+    try {
+      patch({ preparation: (await readPreparation()).data, prepReady: true });
     } catch (e) {
       notify(message(e));
     }
@@ -500,5 +529,43 @@ export async function cancelTrackAnalysis(t: Track) {
     await cancelAnalysis(t.id, upsert);
   } catch (e) {
     notify(message(e));
+  }
+}
+
+export async function changePreparation(action: PreparationAction) {
+  try {
+    const saved = await mutatePreparation(action);
+    patch({ preparation: saved.data, prepReady: true });
+    return true;
+  } catch (e) {
+    try {
+      patch({ preparation: (await readPreparation()).data });
+    } catch {
+      /* Existing mixer state stays usable. */
+    }
+    notify(message(e));
+    return false;
+  }
+}
+export async function loadNext(id: DeckID) {
+  if (state().queueLoading) return;
+  const item = state().preparation.queue[0];
+  if (!item) {
+    notify("Queue is empty");
+    return;
+  }
+  const track = state().tracks.find((t) => t.id === item.trackId);
+  if (!track) {
+    notify(
+      "Queued track is unavailable. Remove it or restore the library entry.",
+    );
+    return;
+  }
+  patch({ queueLoading: id });
+  try {
+    if (await loadDeck(id, track))
+      await changePreparation({ type: "dequeue", id: item.id });
+  } finally {
+    patch({ queueLoading: null });
   }
 }

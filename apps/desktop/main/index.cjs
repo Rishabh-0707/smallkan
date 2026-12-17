@@ -204,13 +204,41 @@ async function analyze(bytes, requestId) {
   }
 }
 app.whenReady().then(async () => {
+  const { emptyPreparation, validPreparation } = await import(
+    pathToFileURL(
+      path.join(root, "packages/music-library/preparation-schema.mjs"),
+    ).href
+  );
   const home = app.getPath("userData");
   media = path.join(home, "audio");
   await fs.mkdir(media, { recursive: true });
   db = new DatabaseSync(path.join(home, "library.sqlite"));
   db.exec(
-    "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS track(id TEXT PRIMARY KEY,meta TEXT NOT NULL); CREATE VIRTUAL TABLE IF NOT EXISTS track_search USING fts5(id UNINDEXED,text); PRAGMA user_version=1",
+    "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS track(id TEXT PRIMARY KEY,meta TEXT NOT NULL); CREATE VIRTUAL TABLE IF NOT EXISTS track_search USING fts5(id UNINDEXED,text); CREATE TABLE IF NOT EXISTS preparation(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,data TEXT NOT NULL); PRAGMA user_version=2",
   );
+  db.prepare(
+    "INSERT OR IGNORE INTO preparation(id,revision,data) VALUES(1,0,?)",
+  ).run(JSON.stringify(emptyPreparation()));
+  rpc("loadPreparation", () => {
+    const row = db
+      .prepare("SELECT revision,data FROM preparation WHERE id=1")
+      .get();
+    return { revision: row.revision, data: JSON.parse(row.data) };
+  });
+  rpc("savePreparation", (data, revision) => {
+    if (
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      !validPreparation(data)
+    )
+      throw Error("Invalid set preparation");
+    const result = db
+      .prepare(
+        "UPDATE preparation SET revision=revision+1,data=? WHERE id=1 AND revision=?",
+      )
+      .run(JSON.stringify(data), revision);
+    return result.changes ? { revision: revision + 1, data } : null;
+  });
   rpc("list", (query = "") => {
     if (typeof query !== "string" || query.length > 512)
       throw Error("Invalid query");

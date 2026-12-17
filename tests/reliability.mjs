@@ -109,7 +109,8 @@ try {
       if (engine.diagnostics.contextInterruptions < 1)
         throw Error("Context suspension was not diagnosed");
       await engine.ctx.resume();
-      const blockedUntil = performance.now() + 250;
+      // Exceed both the 200 ms look-ahead and a full step interval.
+      const blockedUntil = performance.now() + 750;
       while (performance.now() < blockedUntil) {
         /* Deliberately delay the JS scheduler. */
       }

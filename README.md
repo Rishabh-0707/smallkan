@@ -249,3 +249,5 @@ Settings now retains up to 120 recent clock observations and shows the latest 20
 Playback startup now verifies clock advancement before starting a deck. A shared readiness check bounds both resume and clock observation to 1.5 seconds. Failed readiness leaves the deck paused; Pause does not wait for audio readiness. This addresses the resolved-resume/unticking-clock race, without asserting a root cause for every backend failure.
 
 The readiness update passed short and functional checks, but a new idle-sleep-prevented long attempt still failed a direct clock-advance probe after the 17-minute checkpoint. Clean twenty-minute playback remains unresolved; see docs/VERIFICATION.md.
+
+A subsequent full run completed cleanly: 1,200.1 audio-clock seconds, 4,761/4,761 nonzero probes, zero timing faults, and disposal verified under idle-sleep prevention. Full-duration runs now require the stricter qualification gate. Earlier intermittent failures were not reproduced or explained; see docs/evidence/playback-1200s.json and docs/VERIFICATION.md.

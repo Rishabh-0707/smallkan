@@ -1,3 +1,4 @@
+import { qualifyPlayback } from "../packages/audio-engine/qualification.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { build } from "vite";
@@ -507,6 +508,12 @@ try {
     "test-results/reliability.json",
     JSON.stringify(result, null, 2),
   );
+  if (soakSeconds >= 1200)
+    assert.deepEqual(
+      qualifyPlayback(result),
+      [],
+      "Full-duration clean playback qualification failed",
+    );
   console.log(
     `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
   );

@@ -105,3 +105,19 @@ describe("measured audio diagnostics", () => {
     });
   });
 });
+
+it("retains bounded independent clock evidence", () => {
+  const d = new AudioDiagnostics();
+  for (let i = 0; i < 150; i++)
+    d.sample(i * 300, i * 0.3, i === 149 ? "suspended" : "running", i > 0);
+  const copy = d.snapshot();
+  expect(copy.samples).toHaveLength(120);
+  expect(copy.samples.at(-1)).toMatchObject({
+    state: "suspended",
+    wallDelta: 300,
+  });
+  copy.samples[0].wall = 999;
+  expect(d.snapshot().samples[0].wall).not.toBe(999);
+  d.reset();
+  expect(d.snapshot().samples).toEqual([]);
+});

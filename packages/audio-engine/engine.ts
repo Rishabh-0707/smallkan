@@ -519,6 +519,20 @@ export class WebAudioEngine implements AudioEngine {
     if (ch.keyLockRevision !== revision || this.ctx.state === "closed") return;
     ch.setKeyLock(on);
   }
+  async resumeAudio() {
+    if (this.ctx.state === "closed")
+      throw Error("Audio engine is closed. Reopen the application.");
+    await this.ctx.resume();
+    const start = this.ctx.currentTime,
+      deadline = performance.now() + 1500;
+    while (performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (this.ctx.state === "running" && this.ctx.currentTime > start) return;
+    }
+    throw Error(
+      "Audio clock did not advance after resume. Check the output device and retry.",
+    );
+  }
   async toggle(id: DeckID, accept: () => boolean = () => true) {
     await this.ctx.resume();
     if (!accept()) return;

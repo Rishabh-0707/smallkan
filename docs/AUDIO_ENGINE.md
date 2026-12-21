@@ -57,3 +57,5 @@ A single look-ahead clock serves sequencer and metronome flags. Metronome clicks
 The metronome is mixed and recorded on the master bus. Headphone-only click routing and compensation for key-lock processing latency remain future audio-routing work.
 
 The shared rhythm clock now schedules 200 ms ahead. Step, instrument, preset, length and swing edits cancel future rhythm nodes before rescheduling. Existing sounding one-shots complete naturally.
+
+Clock diagnostics retain a bounded 120-sample history with context state, demand and millisecond wall/audio deltas. Snapshots copy sample/event objects. resumeAudio resumes the existing context and observes clock movement for up to 1.5 seconds after resume resolves, preserving graph, deck and diagnostic state. Browser resume itself may remain pending if the platform cannot activate audio. No automatic suspend/restart is attempted on clock-stall detection.

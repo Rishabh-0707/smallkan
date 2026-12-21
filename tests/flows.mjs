@@ -125,6 +125,7 @@ export async function exercise(page, desktop = null) {
     .getByRole("button", { name: "Sync", exact: true })
     .click();
   await page.getByLabel("Play Deck B", { exact: true }).click();
+  await page.getByLabel("Pause Deck B", { exact: true }).waitFor();
   const fader = page.getByLabel("Crossfader", { exact: true });
   await fader.focus();
   await fader.press("End");

@@ -59,3 +59,5 @@ The metronome is mixed and recorded on the master bus. Headphone-only click rout
 The shared rhythm clock now schedules 200 ms ahead. Step, instrument, preset, length and swing edits cancel future rhythm nodes before rescheduling. Existing sounding one-shots complete naturally.
 
 Clock diagnostics retain a bounded 120-sample history with context state, demand and millisecond wall/audio deltas. Snapshots copy sample/event objects. resumeAudio resumes the existing context and observes clock movement for up to 1.5 seconds after resume resolves, preserving graph, deck and diagnostic state. Browser resume itself may remain pending if the platform cannot activate audio. No automatic suspend/restart is attempted on clock-stall detection.
+
+Deck start now shares a bounded readiness promise that requires resume resolution and subsequent currentTime movement. The deadline covers both phases and clears its timer/poll on settlement. Concurrent starts do not duplicate readiness checks. Pausing an active source bypasses resume so an interrupted backend cannot block Pause. Other audio activation paths check readiness when the context is not running.

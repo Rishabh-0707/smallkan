@@ -2521,3 +2521,7 @@ One transient deck owner can automatically load, consume and play the exact save
 ## Implemented increment · clock evidence and explicit resume
 
 Bounded clock history and a user-triggered resume check improve investigation of the earlier startup and sustained-clock failures. Playback, metadata and diagnostic evidence remain intact. This increment does not qualify long-session playback or replace the remaining product requirements.
+
+## Implemented increment · bounded playback readiness
+
+Deck starts now require an advancing backend clock, and resume calls have a bounded shared readiness check. Pausing remains immediate. Full sustained playback qualification is recorded separately from startup functional correctness; all prior product scope remains applicable.

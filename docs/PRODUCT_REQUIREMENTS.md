@@ -2525,3 +2525,7 @@ Bounded clock history and a user-triggered resume check improve investigation of
 ## Implemented increment · bounded playback readiness
 
 Deck starts now require an advancing backend clock, and resume calls have a bounded shared readiness check. Pausing remains immediate. Full sustained playback qualification is recorded separately from startup functional correctness; all prior product scope remains applicable.
+
+## Verification increment · full-duration qualification
+
+A strict qualification gate now checks full-duration clock, signal, timing and disposal evidence. One 1,200.1-second run passed all conditions. This does not establish a permanent fix for prior intermittent backend stalls or replace the remaining product/device requirements.

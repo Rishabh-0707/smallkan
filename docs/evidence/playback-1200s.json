@@ -1,0 +1,27 @@
+{
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "keyShortBlocks": [
+    5,
+    292
+  ],
+  "keyBlocks": [
+    413400,
+    413400
+  ],
+  "checks": 4761,
+  "signalChecks": 4761,
+  "elapsed": 1200.0885260770974,
+  "closed": "closed",
+  "playing": false,
+  "sequence": false,
+  "condition": "macOS; Chromium; caffeinate -i; idle system sleep prevented",
+  "scope": "software signal/timing observation, not perceptual or device underrun measurement",
+  "engineCommit": "35ad24ea15568b2f6d05661a17480b99da2d9d02"
+}

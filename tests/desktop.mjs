@@ -243,6 +243,8 @@ async function dynamicGridChecks(page) {
   await page
     .getByRole("region", { name: "Audio interruption diagnostics" })
     .waitFor();
+  await page.getByRole("button", { name: "Resume audio",exact:true }).click();
+  await page.getByText("Audio clock is advancing",{exact:true}).waitFor();
   await page.getByRole("button", { name: "Reset diagnostics" }).click();
   await page.getByTitle("Close dialog").click();
   await page.getByLabel("Experience level").selectOption("Intermediate");

@@ -10,12 +10,29 @@ export class AudioDiagnostics {
   followDeadlines = 0;
   maxLatenessMs = 0;
   events: AudioDiagnosticEvent[] = [];
+  samples: {
+    wall: number;
+    audio: number;
+    state: string;
+    demand: boolean;
+    wallDelta: number | null;
+    audioDelta: number | null;
+  }[] = [];
   private previous:
     { wall: number; audio: number; demand: boolean } | undefined;
   private stalling = false;
   sample(wall: number, audio: number, state: string, demand: boolean) {
     const last = this.previous;
     this.previous = { wall, audio, demand };
+    this.samples.push({
+      wall,
+      audio,
+      state,
+      demand,
+      wallDelta: last ? wall - last.wall : null,
+      audioDelta: last ? (audio - last.audio) * 1000 : null,
+    });
+    if (this.samples.length > 120) this.samples.shift();
     if (!last || !demand || !last.demand || state !== "running") {
       this.stalling = false;
       return;
@@ -73,6 +90,7 @@ export class AudioDiagnostics {
     this.followDeadlines = 0;
     this.maxLatenessMs = 0;
     this.events = [];
+    this.samples = [];
     this.previous = undefined;
     this.stalling = false;
   }
@@ -83,7 +101,8 @@ export class AudioDiagnostics {
       lateSteps: this.lateSteps,
       followDeadlines: this.followDeadlines,
       maxLatenessMs: this.maxLatenessMs,
-      events: [...this.events],
+      events: this.events.map((event) => ({ ...event })),
+      samples: this.samples.map((sample) => ({ ...sample })),
     };
   }
 }

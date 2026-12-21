@@ -604,6 +604,7 @@ export function FX() {
 
 function AudioDiagnosticsPanel() {
   const [data, setData] = useState(() => audio.diagnostics.snapshot());
+  const [resuming, setResuming] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setData(audio.diagnostics.snapshot()), 500);
     return () => clearInterval(timer);
@@ -611,6 +612,41 @@ function AudioDiagnosticsPanel() {
   return (
     <section aria-label="Audio interruption diagnostics">
       <h3>Audio interruption diagnostics</h3>
+      <p>
+        Context {audio.ctx.state} · {audio.ctx.sampleRate} Hz
+      </p>
+      <button
+        disabled={resuming}
+        onClick={async () => {
+          setResuming(true);
+          try {
+            await audio.resumeAudio();
+            notify("Audio clock is advancing");
+          } catch (error) {
+            notify(message(error));
+          } finally {
+            setResuming(false);
+          }
+        }}
+      >
+        {resuming ? "Checking audio…" : "Resume audio"}
+      </button>
+      <p>
+        Resume checks the clock without restarting decks or clearing evidence. A
+        running clock does not confirm audible output.
+      </p>
+      <details>
+        <summary>Recent clock samples ({data.samples.length}/120)</summary>
+        <pre style={{ maxHeight: 180, overflow: "auto" }}>
+          {data.samples
+            .slice(-20)
+            .map(
+              (s) =>
+                `${s.state} demand=${s.demand} wall=${s.wallDelta?.toFixed(1) ?? "—"}ms audio=${s.audioDelta?.toFixed(1) ?? "—"}ms`,
+            )
+            .join("\n")}
+        </pre>
+      </details>
       <p>
         Context interruptions {data.contextInterruptions} · Clock stalls{" "}
         {data.clockStalls} · Late sequencer steps {data.lateSteps} · Follower

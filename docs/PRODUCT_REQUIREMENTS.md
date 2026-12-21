@@ -2517,3 +2517,7 @@ Saved smart-playlist rules select real local/practice metadata and favorites usi
 ## Implemented increment · queue progression and text playlists
 
 One transient deck owner can automatically load, consume and play the exact saved queue head on natural ending. Failure, empty queues and manual takeover stop progression safely; restart keeps it off. Bounded M3U/M3U8 and PLS import/export supports local-file references, explicit media resolution and stable identities. Desktop exports real media URLs; browser exports identity references. Text formats snapshot smart results. This increment preserves the full scope above; gapless/native scheduling, intelligent automix, streaming formats and session replay remain future work.
+
+## Implemented increment · clock evidence and explicit resume
+
+Bounded clock history and a user-triggered resume check improve investigation of the earlier startup and sustained-clock failures. Playback, metadata and diagnostic evidence remain intact. This increment does not qualify long-session playback or replace the remaining product requirements.

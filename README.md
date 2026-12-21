@@ -241,3 +241,7 @@ Choose M3U8 or PLS in Playlist export format before Export playlist. Desktop exp
 JSON preserves smart rules. M3U/PLS export a snapshot of the current smart results and import as regular playlists. Text drafts do not auto-open arbitrary locations, copy media into the playlist file or execute playlist expressions. Syntax follows the de facto [playlist format survey](https://gonze.com/playlists/playlist-format-survey.html); compatibility is limited to the implemented local-file subset.
 
 The latest full twenty-minute attempt completed its timed interval but failed the clock-stall assertion. Queue/playlist feature checks passed. See docs/VERIFICATION.md for the retained observations and limits; clean long-session/device qualification remains open.
+
+## Audio clock investigation and resume
+
+Settings now retains up to 120 recent clock observations and shows the latest 20, including context state, playback demand and wall/audio deltas in milliseconds. Reset diagnostics clears these observations and counters. Resume audio asks the existing context to resume and checks for advancing audio time for up to 1.5 seconds after resume resolves. It preserves loaded decks and diagnostic evidence. A successful check confirms clock movement only; it does not confirm audible output or fix an unresponsive device. The previous full-duration failure remains unresolved.

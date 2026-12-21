@@ -255,7 +255,13 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 100));
       if (engine.diagnostics.contextInterruptions < 1)
         throw Error("Context suspension was not diagnosed");
-      await engine.ctx.resume();
+      const beforeResume = engine.channels.A.track.id;
+      await engine.resumeAudio();
+      if (
+        engine.channels.A.track.id !== beforeResume ||
+        !engine.channels.A.playing
+      )
+        throw Error("Resume discarded transport");
       // Exceed both the 200 ms look-ahead and a full step interval.
       const blockedUntil = performance.now() + 750;
       while (performance.now() < blockedUntil) {

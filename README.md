@@ -245,3 +245,7 @@ The latest full twenty-minute attempt completed its timed interval but failed th
 ## Audio clock investigation and resume
 
 Settings now retains up to 120 recent clock observations and shows the latest 20, including context state, playback demand and wall/audio deltas in milliseconds. Reset diagnostics clears these observations and counters. Resume audio asks the existing context to resume and checks for advancing audio time for up to 1.5 seconds after resume resolves. It preserves loaded decks and diagnostic evidence. A successful check confirms clock movement only; it does not confirm audible output or fix an unresponsive device. The previous full-duration failure remains unresolved.
+
+Playback startup now verifies clock advancement before starting a deck. A shared readiness check bounds both resume and clock observation to 1.5 seconds. Failed readiness leaves the deck paused; Pause does not wait for audio readiness. This addresses the resolved-resume/unticking-clock race, without asserting a root cause for every backend failure.
+
+The readiness update passed short and functional checks, but a new idle-sleep-prevented long attempt still failed a direct clock-advance probe after the 17-minute checkpoint. Clean twenty-minute playback remains unresolved; see docs/VERIFICATION.md.

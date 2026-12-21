@@ -1,3 +1,4 @@
+import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
 import { canFollow, followPlan, type RatePoint } from "./follow";
 import { AudioDiagnostics } from "./diagnostics";
@@ -519,25 +520,28 @@ export class WebAudioEngine implements AudioEngine {
     if (ch.keyLockRevision !== revision || this.ctx.state === "closed") return;
     ch.setKeyLock(on);
   }
+  private readiness: Promise<void> | null = null;
   async resumeAudio() {
-    if (this.ctx.state === "closed")
-      throw Error("Audio engine is closed. Reopen the application.");
-    await this.ctx.resume();
-    const start = this.ctx.currentTime,
-      deadline = performance.now() + 1500;
-    while (performance.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      if (this.ctx.state === "running" && this.ctx.currentTime > start) return;
+    if (!this.readiness) {
+      const task = awaitAudioReady(this.ctx);
+      this.readiness = task;
+      void task
+        .finally(() => {
+          if (this.readiness === task) this.readiness = null;
+        })
+        .catch(() => {});
     }
-    throw Error(
-      "Audio clock did not advance after resume. Check the output device and retry.",
-    );
+    return this.readiness;
   }
   async toggle(id: DeckID, accept: () => boolean = () => true) {
-    await this.ctx.resume();
-    if (!accept()) return;
     const ch = this.channels[id];
-    if (ch.playing) ch.pause();
+    if (ch.playing) {
+      if (accept()) ch.pause();
+      return;
+    }
+    await this.resumeAudio();
+    if (!accept()) return;
+    if (ch.playing) return;
     else {
       if (
         !this.sequence &&
@@ -673,7 +677,7 @@ export class WebAudioEngine implements AudioEngine {
       this.playBuffer(this.samples[v], when, level);
   }
   async pad(v: number) {
-    await this.ctx.resume();
+    if (this.ctx.state !== "running") await this.resumeAudio();
     this.hit(v, this.ctx.currentTime, this.pattern.volumes[v] ?? 0.74);
   }
   setPattern(pattern: Pattern) {
@@ -772,7 +776,7 @@ export class WebAudioEngine implements AudioEngine {
     }
   }
   async sequenceToggle() {
-    await this.ctx.resume();
+    if (this.ctx.state !== "running") await this.resumeAudio();
     if (this.sequence) {
       this.stopSequence();
       return;
@@ -781,7 +785,7 @@ export class WebAudioEngine implements AudioEngine {
     this.startClock();
   }
   async metronomeToggle() {
-    await this.ctx.resume();
+    if (this.ctx.state !== "running") await this.resumeAudio();
     if (this.metronome) {
       this.stopMetronome();
       return;
@@ -820,7 +824,7 @@ export class WebAudioEngine implements AudioEngine {
       : -1;
   }
   async recordToggle(onSave: (blob: Blob) => void) {
-    await this.ctx.resume();
+    if (this.ctx.state !== "running") await this.resumeAudio();
     if (this.record) {
       this.record.stop();
       this.record = null;

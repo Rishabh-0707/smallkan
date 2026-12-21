@@ -48,7 +48,7 @@ try {
       res
         .writeHead(200, { "Content-Type": "text/html" })
         .end(
-          '<button id="start" disabled>Start reliability test</button><script type="module">import {WebAudioEngine} from "/engine.js";const button=document.querySelector("button");button.disabled=false;button.onclick=async()=>{window.probeEngine=new WebAudioEngine();await window.probeEngine.ctx.resume();button.textContent="Running";};</script>',
+          '<button id="start" disabled>Start reliability test</button><script type="module">import {WebAudioEngine} from "/engine.js";const button=document.querySelector("button");button.disabled=false;button.onclick=async()=>{window.probeEngine=new WebAudioEngine();await window.probeEngine.resumeAudio();button.textContent="Running";};</script>',
         );
       return;
     }
@@ -323,7 +323,22 @@ try {
       while (performance.now() < stop) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         const clock = engine.ctx.currentTime;
-        if (clock <= previous) throw Error("Audio clock stalled during soak");
+        if (clock <= previous) {
+          await window.reportReliability({
+            phase: "clock-stall",
+            elapsed: clock - started,
+            previous,
+            clock,
+            contextState: engine.ctx.state,
+            checks,
+            signalChecks,
+            diagnostics: engine.diagnostics.snapshot(),
+            keyMetrics: Object.values(engine.channels).map(
+              (c) => c.keyLockMetrics,
+            ),
+          });
+          throw Error("Audio clock stalled during soak");
+        }
         previous = clock;
         for (const channel of Object.values(engine.channels)) {
           if (

@@ -83,6 +83,16 @@ export function reducePreparation(
           : [...data.queue, action.item],
       };
       break;
+    case "restoreHead":
+      result = {
+        ...data,
+        queue: data.queue.some(
+          (q) => q.id === action.item.id || q.trackId === action.item.trackId,
+        )
+          ? data.queue
+          : [action.item, ...data.queue],
+      };
+      break;
     case "consumeHead":
       if (data.queue[0]?.id !== action.id)
         throw Error("Queue changed before automatic playback. Entry retained.");

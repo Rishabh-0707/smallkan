@@ -168,6 +168,50 @@ export async function queueExchangeChecks(page, desktop) {
       "PASS · manual playback during delayed automatic decode retains the queue head and prevents late replacement",
     );
   }
+  await page.getByRole("button", { name: "All tracks", exact: true }).click();
+  await page.getByLabel("Queue Night Transit", { exact: true }).click();
+  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  await page.getByLabel("Queue handoff", { exact: true }).selectOption("2");
+  await page
+    .getByLabel("Automatic queue progression", { exact: true })
+    .selectOption("A");
+  await page.getByLabel("Play Deck A", { exact: true }).click();
+  // Seeking takes manual ownership, so rearm only after positioning near the end.
+  await page.getByLabel("Seek Deck A", { exact: true }).evaluate((input) => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, String(Number(input.max) - 4));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page
+    .getByLabel("Automatic queue progression", { exact: true })
+    .selectOption("A");
+  await page.getByLabel("Pause Deck B", { exact: true }).waitFor();
+  await page.waitForFunction(() =>
+    ["B", "off"].includes(
+      document.querySelector('[aria-label="Automatic queue progression"]')
+        .value,
+    ),
+  );
+  await page
+    .getByLabel("Automatic queue progression", { exact: true })
+    .selectOption("off");
+  await page.getByLabel("Pause Deck B", { exact: true }).click();
+  assert(
+    (await page.locator("section.deck-B").textContent()).includes(
+      "Night Transit",
+    ),
+  );
+  assert.equal(
+    await page
+      .getByLabel("Remove Night Transit from collection", { exact: true })
+      .count(),
+    0,
+  );
+  console.log(
+    "PASS · preloaded two-second crossfade alternates deck ownership and consumes the exact head",
+  );
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   await page.getByTitle("Music Library", { exact: true }).click();

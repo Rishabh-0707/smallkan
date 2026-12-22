@@ -228,6 +228,96 @@ try {
       )
         throw Error("Natural-end automatic queue progression failed");
       engine.onTransportEnd = () => {};
+      // Exercise actual graph handoffs with constant nonzero fixtures at a shared boundary.
+      for (const fade of [0, 0.2]) {
+        engine.channels.A.pause();
+        engine.channels.B.pause();
+        const fixture = engine.ctx.createBuffer(
+          1,
+          engine.ctx.sampleRate * 0.6,
+          engine.ctx.sampleRate,
+        );
+        for (let i = 0; i < fixture.length; i++)
+          fixture.getChannelData(0)[i] =
+            0.2 * Math.sin((2 * Math.PI * 220 * i) / engine.ctx.sampleRate);
+        engine.channels.A.install(
+          { ...track, id: "handoff-a", duration: 0.6, tempoChanges: [] },
+          fixture,
+        );
+        engine.mix(0);
+        await engine.toggle("A");
+        let finished = false;
+        engine.scheduleHandoff(
+          "A",
+          { ...track, id: "handoff-b", duration: 0.6, tempoChanges: [] },
+          fixture,
+          fade,
+          () => (finished = true),
+        );
+        const begin = engine.ctx.currentTime,
+          probe = new Float32Array(engine.meter.fftSize);
+        let probes = 0;
+        while (engine.ctx.currentTime - begin < 0.7) {
+          await new Promise((r) => setTimeout(r, 10));
+          if (engine.ctx.currentTime - begin > 0.4) {
+            engine.meter.getFloatTimeDomainData(probe);
+            if (!probe.some((v) => Math.abs(v) > 0.001))
+              throw Error("Silent scheduled handoff");
+            probes++;
+          }
+        }
+        if (!finished || probes < 10 || !engine.channels.B.playing)
+          throw Error("Scheduled handoff did not complete");
+        engine.channels.B.pause();
+      }
+      engine.channels.A.pause();
+      engine.channels.B.pause();
+      const overlap = engine.ctx.createBuffer(
+        1,
+        engine.ctx.sampleRate * 0.5,
+        engine.ctx.sampleRate,
+      );
+      engine.channels.A.install(
+        { ...track, id: "overlap-a", duration: 0.5 },
+        overlap,
+      );
+      await engine.toggle("A");
+      engine.scheduleHandoff(
+        "A",
+        { ...track, id: "overlap-b" },
+        overlap,
+        0.25,
+        () => {
+          throw Error("Cancelled overlap completed");
+        },
+      );
+      await new Promise((r) => setTimeout(r, 350));
+      engine.cancelHandoff();
+      if (!engine.channels.B.playing)
+        throw Error("Manual overlap takeover discarded incoming playback");
+      engine.channels.A.pause();
+      engine.channels.B.pause();
+      engine.channels.A.install(
+        { ...track, id: "cancel-a", duration: 1 },
+        engine.ctx.createBuffer(
+          1,
+          engine.ctx.sampleRate,
+          engine.ctx.sampleRate,
+        ),
+      );
+      await engine.toggle("A");
+      engine.scheduleHandoff(
+        "A",
+        { ...track, id: "cancel-b" },
+        engine.channels.A.buffer,
+        0,
+        () => {},
+      );
+      engine.cancelHandoff();
+      if (engine.channels.B.playing)
+        throw Error("Cancelled future handoff remained scheduled");
+      engine.channels.A.pause();
+
       await engine.load("A", { ...track, id: "new" }, async () =>
         bytes.slice(0),
       );

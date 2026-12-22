@@ -25,7 +25,7 @@ import {
   cancelFade,
   changePreparation,
   loadNext,
-  queueProgression,
+  armQueue,
   favorite,
   importFiles,
   lessons,
@@ -79,7 +79,8 @@ export function Library({ full = false }: { full?: boolean }) {
     ready = useStudio((s) => s.prepReady),
     queueLoading = useStudio((s) => s.queueLoading),
     autoQueue = useStudio((s) => s.autoQueue),
-    autoQueueBusy = useStudio((s) => s.autoQueueBusy);
+    autoQueueBusy = useStudio((s) => s.autoQueueBusy),
+    queueBlend = useStudio((s) => s.queueBlend);
   useStudio((s) => s.rev);
   const [q, setQ] = useState(""),
     [tab, setTab] = useState("All tracks"),
@@ -308,7 +309,7 @@ export function Library({ full = false }: { full?: boolean }) {
               value={autoQueue ?? "off"}
               disabled={!ready || (!!queueLoading && !autoQueueBusy)}
               onChange={(e) =>
-                queueProgression.arm(
+                armQueue(
                   e.target.value === "off"
                     ? null
                     : (e.target.value as "A" | "B"),
@@ -324,6 +325,21 @@ export function Library({ full = false }: { full?: boolean }) {
               </option>
             </select>
             {autoQueueBusy && <small> Loading next…</small>}
+          </label>
+        )}
+        {tab === "Queue" && (
+          <label>
+            Handoff{" "}
+            <select
+              aria-label="Queue handoff"
+              value={queueBlend}
+              onChange={(e) => armQueue(null, Number(e.target.value))}
+            >
+              <option value={-1}>Sequential</option>
+              <option value={0}>Preloaded gapless</option>
+              <option value={2}>2-second crossfade</option>
+              <option value={4}>4-second crossfade</option>
+            </select>
           </label>
         )}
         {tab === "Queue" &&
@@ -347,7 +363,9 @@ export function Library({ full = false }: { full?: boolean }) {
           Load next replaces the selected deck and leaves it paused. Successful
           loads remove the queue entry. Automatic progression starts the next
           track on a natural ending of the chosen deck. Loops keep playing;
-          loading can leave a gap. It reopens off.
+          sequential loading can leave a gap. Preloaded modes alternate decks,
+          use an idle destination and direct playback, and take control of the
+          crossfader. Media must decode before the deadline. It reopens off.
         </p>
       )}
       {playlist && (

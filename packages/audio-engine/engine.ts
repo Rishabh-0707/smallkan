@@ -1,3 +1,4 @@
+import { handoffPlan, handoffCurves } from "./handoff";
 import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
 import { canFollow, followPlan, type RatePoint } from "./follow";
@@ -268,7 +269,7 @@ class Channel {
       old.disconnect();
     }
   }
-  play() {
+  play(when = this.ctx.currentTime) {
     if (this.playing || !this.buffer) return;
     if (this.offset >= this.buffer.duration - 0.001) this.offset = 0;
     const node = this.ctx.createBufferSource();
@@ -303,7 +304,7 @@ class Channel {
     this.ratePlan = [];
     this.scheduledUntil = 0;
     this.source = node;
-    this.started = this.ctx.currentTime;
+    this.started = when;
     node.onended = () => {
       node.disconnect();
       if (this.source === node) {
@@ -482,6 +483,7 @@ export class WebAudioEngine implements AudioEngine {
       return buffer;
     });
     this.followTimer = setInterval(() => {
+      this.checkHandoff();
       for (const c of Object.values(this.channels)) c.scheduleFollowing();
     }, 24);
     this.ctx.addEventListener("statechange", this.diagnosticState);
@@ -512,6 +514,90 @@ export class WebAudioEngine implements AudioEngine {
       return false;
     ch.install(t, buffer);
     return true;
+  }
+  async prepare(read: () => Promise<ArrayBuffer>) {
+    return this.ctx.decodeAudioData(await read());
+  }
+  private handoff: {
+    from: DeckID;
+    to: DeckID;
+    start: number;
+    end: number;
+    track: Track;
+    started: boolean;
+    finish: () => void;
+  } | null = null;
+  scheduleHandoff(
+    from: DeckID,
+    track: Track,
+    buffer: AudioBuffer,
+    seconds: number,
+    finish: () => void,
+  ) {
+    const to = from === "A" ? "B" : "A",
+      out = this.channels[from],
+      incoming = this.channels[to];
+    if (
+      this.handoff ||
+      !out.playing ||
+      out.loop ||
+      out.followBpm !== null ||
+      out.keyLock ||
+      incoming.playing ||
+      incoming.keyLock
+    )
+      throw Error(
+        "Handoff requires a playing direct deck and an idle direct destination, without loops or following",
+      );
+    const end =
+      out.started + (out.buffer!.duration - out.offset) / out.settings.rate;
+    const plan = handoffPlan(
+      this.ctx.currentTime,
+      end,
+      Math.min(seconds, buffer.duration / 2),
+    );
+    incoming.install(track, buffer);
+    incoming.play(plan.start);
+    const curves = handoffCurves(from);
+    for (const id of deckIDs) {
+      const gain = this.channels[id].cross.gain;
+      gain.cancelScheduledValues(this.ctx.currentTime);
+      gain.setValueAtTime(id === from ? 1 : 0, this.ctx.currentTime);
+      if (plan.duration)
+        gain.setValueCurveAtTime(curves[id], plan.start, plan.duration);
+      else gain.setValueAtTime(id === to ? 1 : 0, plan.end);
+    }
+    this.handoff = { from, to, ...plan, track, started: false, finish };
+    return to;
+  }
+  cancelHandoff() {
+    const h = this.handoff;
+    if (!h) return;
+    this.handoff = null;
+    const now = this.ctx.currentTime,
+      progress =
+        h.end === h.start
+          ? now >= h.end
+            ? 1
+            : 0
+          : clamp((now - h.start) / (h.end - h.start), 0, 1);
+    if (now < h.start) this.channels[h.to].pause();
+    for (const id of deckIDs)
+      this.channels[id].cross.gain.cancelAndHoldAtTime(now);
+    this.mix(h.from === "A" ? progress : 1 - progress);
+  }
+  private checkHandoff() {
+    const h = this.handoff;
+    if (!h) return;
+    if (this.ctx.currentTime >= h.start && !h.started) {
+      h.started = true;
+      this.onTrackStarted(h.to, h.track);
+    }
+    if (this.ctx.currentTime >= h.end) {
+      this.handoff = null;
+      this.cross = h.to === "A" ? 0 : 1;
+      h.finish();
+    }
   }
   async setKeyLock(id: DeckID, on: boolean) {
     const ch = this.channels[id],
@@ -844,6 +930,7 @@ export class WebAudioEngine implements AudioEngine {
     return this.record !== null;
   }
   async dispose() {
+    this.cancelHandoff();
     clearInterval(this.followTimer);
     clearInterval(this.diagnosticTimer);
     this.ctx.removeEventListener("statechange", this.diagnosticState);

@@ -251,3 +251,13 @@ Playback startup now verifies clock advancement before starting a deck. A shared
 The readiness update passed short and functional checks, but a new idle-sleep-prevented long attempt still failed a direct clock-advance probe after the 17-minute checkpoint. Clean twenty-minute playback remains unresolved; see docs/VERIFICATION.md.
 
 A subsequent full run completed cleanly: 1,200.1 audio-clock seconds, 4,761/4,761 nonzero probes, zero timing faults, and disposal verified under idle-sleep prevention. Full-duration runs now require the stricter qualification gate. Earlier intermittent failures were not reproduced or explained; see docs/evidence/playback-1200s.json and docs/VERIFICATION.md.
+
+## Preloaded queue handoffs
+
+In Queue, choose Preloaded gapless, 2-second crossfade or 4-second crossfade under Handoff, then select the active deck under Automatic progression. Start that deck after positioning it. Seeking or other manual commands cancels preloaded progression; rearm it after positioning. Sequential remains the default. All modes reopen off.
+
+Preloaded modes cache one decoded queue head, take control of the crossfader and alternate between decks. The destination must be idle. Both paths must use direct playback, with no key lock, loop or tempo following on the outgoing deck. These restrictions avoid unsupported latency compensation. The new source is scheduled on the same AudioContext timeline as the outgoing end; fades use equal-power gain curves. Incoming settings other than rate retain the destination deck values. The mode is a sequential set player, without beat matching or phrase selection.
+
+The exact persisted head is consumed before scheduling. Failed scheduling attempts restore it at the front unless the same track was already requeued. Cancelling a successfully scheduled handoff leaves that entry consumed, since it has been loaded into the destination. Turning Off before its scheduled start cancels the incoming source; during overlap it leaves both sources under manual control and holds the current blend. Manual commands or loads cancel pending automation. Media/decode/persistence must complete at least 150 ms before the outgoing end; a missed deadline stops progression. Slow imports, silence in source media, effects tails and device interruptions can still produce audible gaps. Gapless describes the scheduled source boundary, not perceptual/device certification.
+
+The handoff milestone completed a 30-minute regression with 7,102/7,102 nonzero output checks, zero clock stalls and verified cleanup, but failed strict clean qualification on four late rhythm steps. See docs/evidence/playback-handoffs-1800s.json and docs/VERIFICATION.md.

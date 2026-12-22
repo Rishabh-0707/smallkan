@@ -1,0 +1,88 @@
+import { it, expect } from "vitest";
+import { handoffPlan, handoffCurves } from "../packages/audio-engine/handoff";
+import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
+it("plans a shared end boundary and equal-power fade", () => {
+  expect(handoffPlan(1, 10, 2)).toEqual({ start: 8, end: 10, duration: 2 });
+  expect(handoffPlan(1, 10, 0).start).toBe(10);
+  expect(() => handoffPlan(1, 1.01, 2)).toThrow();
+  const c = handoffCurves("A");
+  for (let i = 0; i < 129; i++)
+    expect(c.A[i] ** 2 + c.B[i] ** 2).toBeCloseTo(1);
+});
+it("preloads once, validates the head and schedules only near the boundary", async () => {
+  let remaining = 20,
+    decoded = 0,
+    scheduled = 0,
+    consumed = 0;
+  const item = { id: "id", trackId: "practice-0" };
+  const q = new PreloadedQueue({
+    head: async () => item,
+    track: () => ({ id: "practice-0" }) as never,
+    decode: async () => {
+      decoded++;
+      return {} as AudioBuffer;
+    },
+    consume: async () => {
+      consumed++;
+      return true;
+    },
+    restore: async () => true,
+    remaining: () => remaining,
+    schedule: () => {
+      scheduled++;
+      return "B";
+    },
+    cancel: () => {},
+    changed: () => {},
+    notice: () => {},
+  });
+  q.arm("A", 2);
+  await q.tick();
+  await q.tick();
+  expect(decoded).toBe(1);
+  expect(consumed).toBe(0);
+  remaining = 3;
+  await q.tick();
+  expect(scheduled).toBe(1);
+  expect(consumed).toBe(1);
+  await q.tick();
+  expect(scheduled).toBe(1);
+});
+it("retains work after cancelled decode and restores a consumed head on schedule failure", async () => {
+  let consumed = 0,
+    restored = 0;
+  let resolve!: (b: AudioBuffer) => void;
+  const ports = {
+    head: async () => ({ id: "id", trackId: "practice-0" }),
+    track: () => ({ id: "practice-0" }) as never,
+    decode: () => new Promise<AudioBuffer>((r) => (resolve = r)),
+    consume: async () => {
+      consumed++;
+      return true;
+    },
+    restore: async () => {
+      restored++;
+      return true;
+    },
+    remaining: () => 1,
+    schedule: (): "B" => {
+      throw Error("busy");
+    },
+    cancel: () => {},
+    changed: () => {},
+    notice: () => {},
+  };
+  const q = new PreloadedQueue(ports);
+  q.arm("A");
+  const task = q.tick();
+  await Promise.resolve();
+  q.arm(null);
+  resolve({} as AudioBuffer);
+  await task;
+  expect(consumed).toBe(0);
+  ports.decode = async () => ({}) as AudioBuffer;
+  q.arm("A");
+  await q.tick();
+  expect(restored).toBe(1);
+  expect(q.deck).toBe(null);
+});

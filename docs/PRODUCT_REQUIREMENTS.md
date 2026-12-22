@@ -2529,3 +2529,7 @@ Deck starts now require an advancing backend clock, and resume calls have a boun
 ## Verification increment · full-duration qualification
 
 A strict qualification gate now checks full-duration clock, signal, timing and disposal evidence. One 1,200.1-second run passed all conditions. This does not establish a permanent fix for prior intermittent backend stalls or replace the remaining product/device requirements.
+
+## Implemented increment · preloaded handoffs
+
+Opt-in one-head preloading, shared audio-clock source boundaries and automatic equal-power fades support alternating direct-playback decks. Manual takeover, unavailable media, head conflicts and missed deadlines stop or cancel automation safely. Device/perceptual gaplessness, key-lock/following handoff compensation, beat/phrase-aware transitions and intelligent set selection remain future requirements.

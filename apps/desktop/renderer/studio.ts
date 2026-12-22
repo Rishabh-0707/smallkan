@@ -1,3 +1,4 @@
+import { PreloadedQueue } from "../../../packages/music-library/preloaded-queue";
 import { QueueProgression } from "../../../packages/music-library/queue-progression";
 import {
   emptyPreparation,
@@ -126,6 +127,7 @@ interface State {
   queueLoading: DeckID | null;
   autoQueue: DeckID | null;
   autoQueueBusy: boolean;
+  queueBlend: number;
   rev: number;
   tracks: Track[];
   view: View;
@@ -150,6 +152,7 @@ export const useStudio = create<State>(() => ({
   queueLoading: null,
   autoQueue: null,
   autoQueueBusy: false,
+  queueBlend: -1,
   rev: 0,
   tracks: [],
   view: "Mix Studio",
@@ -198,6 +201,61 @@ export const queueProgression = new QueueProgression({
   },
   changed: (autoQueue, autoQueueBusy) => patch({ autoQueue, autoQueueBusy }),
   notice: notify,
+});
+export const preloadedQueue = new PreloadedQueue({
+  head: async () => {
+    const saved = await readPreparation();
+    patch({ preparation: saved.data });
+    return saved.data.queue[0];
+  },
+  track: (id) => state().tracks.find((t) => t.id === id),
+  decode: (track) => audio.prepare(() => bytesFor(track)),
+  consume: (id) => changePreparation({ type: "consumeHead", id }),
+  remaining: (id) => {
+    const from = audio.channels[id],
+      to = audio.channels[id === "A" ? "B" : "A"];
+    if (
+      from.loop ||
+      from.followBpm !== null ||
+      from.keyLock ||
+      to.playing ||
+      to.keyLock
+    )
+      throw Error(
+        "Requires direct playback, no loop/follow/key lock, and an idle destination",
+      );
+    return from.playing && from.buffer
+      ? (from.buffer.duration - from.at) / from.settings.rate
+      : null;
+  },
+  schedule: (id, track, buffer, seconds, done) => {
+    const to = audio.scheduleHandoff(id, track, buffer, seconds, () => {
+      snapshot();
+      refresh();
+      done();
+    });
+    const cues = readSaved<(number | null)[]>("cues." + track.id, []);
+    if (cues.length === 4) audio.channels[to].cues = cues;
+    snapshot();
+    refresh();
+    return to;
+  },
+  restore: (item) => changePreparation({ type: "restoreHead", item }),
+  cancel: () => audio.cancelHandoff(),
+  changed: (autoQueue) => patch({ autoQueue }),
+  notice: notify,
+});
+export function armQueue(deck: DeckID | null, blend = state().queueBlend) {
+  queueProgression.arm(null);
+  preloadedQueue.arm(null);
+  patch({ queueBlend: blend });
+  if (blend < 0) queueProgression.arm(deck);
+  else preloadedQueue.arm(deck, blend);
+}
+const preloadTimer = setInterval(() => void preloadedQueue.tick(), 100);
+window.addEventListener("beforeunload", () => {
+  clearInterval(preloadTimer);
+  preloadedQueue.arm(null);
 });
 audio.onTransportEnd = (id) => {
   refresh();
@@ -298,6 +356,7 @@ export async function loadDeck(
   remember = true,
   accept?: () => boolean,
 ) {
+  if (!accept && preloadedQueue.deck) armQueue(null);
   if (!accept && queueProgression.deck === id) queueProgression.arm(null);
   cancelFade();
   try {
@@ -434,6 +493,7 @@ type Command =
   | { type: "sequence" | "metronome" }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
+  if (preloadedQueue.deck) armQueue(null);
   if ("id" in c) queueProgression.manual(c.id);
   try {
     if ("value" in c && !Number.isFinite(c.value))
@@ -552,7 +612,7 @@ export function preset(genre: string, seed?: number) {
   refresh();
 }
 export async function applyTransition() {
-  queueProgression.arm(null);
+  armQueue(null);
   const a = audio.channels.A,
     b = audio.channels.B;
   if (!a.track || !b.track || !a.playing || state().assist === "Manual")
@@ -622,7 +682,7 @@ export async function changePreparation(action: PreparationAction) {
   }
 }
 export async function loadNext(id: DeckID) {
-  queueProgression.arm(null);
+  armQueue(null);
   if (state().queueLoading) return;
   const item = state().preparation.queue[0];
   if (!item) {

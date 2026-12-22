@@ -1,0 +1,49 @@
+{
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 4,
+    "followDeadlines": 0,
+    "maxLatenessMs": 23.16716850668854,
+    "events": [
+      {
+        "kind": "scheduler",
+        "at": 192582.29999995232,
+        "detail": "Sequencer step late by 14.2 ms"
+      },
+      {
+        "kind": "scheduler",
+        "at": 922499.7999999523,
+        "detail": "Sequencer step late by 14.8 ms"
+      },
+      {
+        "kind": "scheduler",
+        "at": 1165974.2999999523,
+        "detail": "Sequencer step late by 23.2 ms"
+      },
+      {
+        "kind": "scheduler",
+        "at": 1530846,
+        "detail": "Sequencer step late by 13.1 ms"
+      }
+    ]
+  },
+  "keyShortBlocks": [
+    14,
+    460
+  ],
+  "keyBlocks": [
+    620200,
+    620200
+  ],
+  "checks": 7102,
+  "signalChecks": 7102,
+  "elapsed": 1800.121179138322,
+  "closed": "closed",
+  "playing": false,
+  "sequence": false,
+  "status": "failed-clean-qualification",
+  "reason": "Four late sequencer steps",
+  "condition": "macOS Chromium with caffeinate -i; idle system sleep prevented",
+  "scope": "Handoff fixtures before a 30-minute dual-key-lock/following/sequencer/metronome interval; no perceptual/device gaplessness claim"
+}

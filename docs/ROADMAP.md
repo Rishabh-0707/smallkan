@@ -27,3 +27,5 @@ Beat Lab now supports one-, two- and four-bar patterns, live swing delay, and an
 Local set preparation now includes ordered playlists, a persisted manual next-track queue and factual recently played starts. Smart rules and smallkan JSON exchange are implemented. Natural-end queue progression and the local M3U/PLS subset are now implemented. Intelligent automatic transitions, other playlist formats, full session replay and cross-device synchronization remain future milestones.
 
 The full twenty-minute run reached its final assertions but failed on an observed clock-stall episode, with three recorded late rhythm steps. Investigating sustained device/clock behavior and obtaining a clean full-duration result remain release gates. Do not equate the passing feature flows or shorter regressions with clean twenty-minute qualification.
+
+Direct-path preloaded source boundaries and timed equal-power crossfades are now available. Latency-compensated locked/following transitions, phrase/beat-aware intelligent automix and device listening qualification remain release work.

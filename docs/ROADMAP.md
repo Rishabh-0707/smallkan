@@ -33,3 +33,5 @@ Direct-path preloaded source boundaries and timed equal-power crossfades are now
 The avoidable live-edit replan gap is corrected and one full thirty-minute software run now passes the strict timing/signal/cleanup gate. Physical device listening, key-lock transient quality and repeated handoffs throughout a full set remain separate qualification work.
 
 Beat Lab now includes manual per-step velocity and probability. Remaining production work includes per-instrument microtiming, MIDI/pressure input, quantized pad recording, banks and song arrangement.
+
+Quantized note overdub and per-instrument late delays now work in Beat Lab. Early microtiming, count-in, erase/replace modes, MIDI/pressure input, recording undo and device input-latency calibration remain production milestones.

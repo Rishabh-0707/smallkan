@@ -65,6 +65,58 @@ try {
       engine.stopSequence();
       events.length = 0;
 
+      const recording = generate("House");
+      recording.rows = recording.rows.map((r) => r.map(() => false));
+      recording.microtiming = Array(16).fill(0);
+      recording.microtiming[0] = 0.04;
+      recording.rows[0][0] = true;
+      engine.setPattern(recording);
+      engine.setTempo(40);
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      await engine.sequenceToggle();
+      engine.setPadRecording(true);
+      await engine.pad(0);
+      if (events.filter((e) => e.kind === "kick" && !e.cancelled).length !== 1)
+        throw Error("Recording replayed the pending monitored hit");
+      if (!engine.pattern.rows[0].some(Boolean))
+        throw Error("Armed pad did not write a quantized note");
+      if (
+        engine.pattern.velocities[0].some((v) => v !== 1) ||
+        engine.pattern.probabilities[0].some((v) => v !== 1)
+      )
+        throw Error("Recorded dynamics were not normalized");
+      engine.setPadRecording(false);
+      engine.stopSequence();
+      if (engine.padRecording) throw Error("Recording remained armed");
+      events.length = 0;
+      const delayed = generate("House");
+      delayed.rows = delayed.rows.map((r) => r.map(() => false));
+      delayed.rows[0][0] = true;
+      delayed.microtiming = Array(16).fill(0);
+      delayed.microtiming[0] = 0.04;
+      engine.setPattern(delayed);
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      await engine.sequenceToggle();
+      const delayedHit = events.find((e) => e.kind === "kick");
+      if (
+        !delayedHit ||
+        Math.abs(delayedHit.time - engine.epoch - 0.04) > 0.001
+      )
+        throw Error("Instrument delay did not reach the real source timeline");
+      await new Promise((r) => setTimeout(r, 115));
+      const beforeEdit = events.filter(
+        (e) => e.kind === "kick" && !e.cancelled,
+      ).length;
+      engine.setPattern({ ...engine.pattern });
+      const afterEdit = events.filter(
+        (e) => e.kind === "kick" && !e.cancelled,
+      ).length;
+      if (afterEdit !== beforeEdit)
+        throw Error(
+          "Live edit duplicated or cancelled a committed delayed hit",
+        );
+      engine.stopSequence();
+      events.length = 0;
       const dynamics = generate("House");
       dynamics.rows = dynamics.rows.map((r) => r.map(() => false));
       dynamics.rows[0][0] = true;

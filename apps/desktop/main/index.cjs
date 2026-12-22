@@ -14,7 +14,10 @@ const { DatabaseSync } = require("node:sqlite"),
   { spawn } = require("node:child_process"),
   { createHash } = require("node:crypto");
 const root = path.resolve(__dirname, "../../.."),
-  dist = path.join(root, "dist");
+  dist = path.join(root, "dist"),
+  analysisDir = app.isPackaged
+    ? path.join(process.resourcesPath, "music-analysis")
+    : path.join(root, "services/music-analysis");
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "smallkan",
@@ -172,7 +175,7 @@ async function analyze(bytes, requestId) {
     return await new Promise((resolve, reject) => {
       const child = spawn(
         process.env.SMALLKAN_PYTHON || "python3",
-        [path.join(root, "services/music-analysis/analyze.py")],
+        [path.join(analysisDir, "analyze.py")],
         { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
       );
       activeAnalysis = { requestId, child };

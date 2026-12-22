@@ -20,7 +20,8 @@
     "test:analysis": "python -m pytest -q services/music-analysis",
     "test:reliability": "node tests/reliability.mjs",
     "test:key-lock": "node tests/key-lock.mjs",
-    "test:beat-lab": "node tests/beat-lab.mjs"
+    "test:beat-lab": "node tests/beat-lab.mjs",
+    "package": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "@soundtouchjs/worklet-base": "2.1.1",
@@ -35,6 +36,7 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.0",
     "electron": "45.7.0",
+    "electron-builder": "26.18.1",
     "eslint": "9.39.5",
     "playwright": "1.64.1",
     "prettier": "3.9.10",
@@ -43,5 +45,29 @@
     "vite": "8.3.7",
     "vitest": "5.0.5"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "description": "An offline DJ and music production workstation",
+  "author": "Rishabh Singh Parmar",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Rishabh-0707/smallkan.git"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "plist": "5.0.1",
+      "minimatch": "11.0.13",
+      "semver": "7.8.6",
+      "tar": "8.0.2"
+    },
+    "@electron/osx-sign": {
+      "plist": "5.0.1"
+    },
+    "@electron/universal": {
+      "plist": "5.0.1",
+      "minimatch": "11.0.13"
+    },
+    "@electron/rebuild": {
+      "tar": "8.0.2"
+    }
+  }
 }

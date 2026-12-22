@@ -1556,3 +1556,5 @@ Rows trace the supplied master specification, including requirements repeated ac
 | SK-START-READY | Bounded backend readiness before deck start | All | P0 | AudioContext resume and measured currentTime | Delay/freeze resume and clock, reject closed state and verify real playback | IMPLEMENTED | Shared 1.5-second deadline includes resume itself; failed readiness does not start the source. Pause remains immediate. |
 
 | SK-PRELOAD | Preloaded queue handoffs | All | P0 | One decoded head, exact queue consumption and shared AudioContext | Verify audible source boundary, automatic blend, alternating ownership and cancellation | IMPLEMENTED | Zero-overlap or 2/4-second fade; direct paths only, idle destination, no outgoing loop/following. Slow preparation can miss deadline. |
+
+| SK-RHYTHM-REFILL | Immediate rhythm refill after live edits | All | P0 | Shared consumed-step scheduler | Freeze interval callbacks, edit just before a boundary and verify future notes are queued immediately | IMPLEMENTED | Old behavior reproducibly leaves the look-ahead empty; new behavior fills it in the edit call. Timing thresholds unchanged. |

@@ -40,6 +40,28 @@ try {
       };
     };
     try {
+      // Freeze only the interval callback, then edit 5 ms before a beat boundary.
+      // Edit handlers must refill synchronously rather than depend on the next 24 ms wake.
+      await engine.sequenceToggle();
+      clearInterval(engine.timer);
+      engine.epoch = engine.ctx.currentTime + 0.005;
+      engine.consumedStep = -Infinity;
+      const count = events.length;
+      engine.setPattern({ ...engine.pattern, swing: 0 });
+      if (events.length <= count)
+        throw Error("Pattern edit left the look-ahead empty");
+      const afterPattern = events.length;
+      engine.epoch = engine.ctx.currentTime + 0.005;
+      engine.consumedStep = -Infinity;
+      engine.setTempo(121);
+      if (events.length <= afterPattern)
+        throw Error("Tempo edit left the look-ahead empty");
+      await new Promise((r) => setTimeout(r, 30));
+      engine.pumpClock();
+      if (engine.diagnostics.lateSteps)
+        throw Error("Near-boundary edit missed a rhythm deadline");
+      engine.stopSequence();
+      events.length = 0;
       engine.setTempo(240);
       const p = generate("House", undefined, 64);
       p.rows = p.rows.map((row) => row.map(() => false));

@@ -2533,3 +2533,7 @@ A strict qualification gate now checks full-duration clock, signal, timing and d
 ## Implemented increment · preloaded handoffs
 
 Opt-in one-head preloading, shared audio-clock source boundaries and automatic equal-power fades support alternating direct-playback decks. Manual takeover, unavailable media, head conflicts and missed deadlines stop or cancel automation safely. Device/perceptual gaplessness, key-lock/following handoff compensation, beat/phrase-aware transitions and intelligent set selection remain future requirements.
+
+## Correctness increment · immediate rhythm replanning
+
+Tempo and pattern edits refill cancelled rhythm scheduling synchronously, preserving the existing consumed-step deduplication and native audio start times. This addresses a reproducible near-boundary deadline gap; full performance/device qualification remains evidence-based.

@@ -682,7 +682,10 @@ export class WebAudioEngine implements AudioEngine {
         c.scheduleFollowing();
       }
     }
-    if (this.timer) this.rescheduleClock();
+    if (this.timer) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
   }
   private alignToMaster(id: DeckID) {
     const c = this.channels[id];
@@ -768,7 +771,10 @@ export class WebAudioEngine implements AudioEngine {
   }
   setPattern(pattern: Pattern) {
     this.pattern = normalizePattern(pattern);
-    if (this.timer) this.rescheduleClock();
+    if (this.timer) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
   }
   private stopNodes(nodes: Set<AudioBufferSourceNode>, futureOnly = false) {
     for (const source of nodes)

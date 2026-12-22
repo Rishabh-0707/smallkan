@@ -17,7 +17,10 @@ const root = path.resolve(__dirname, "../../.."),
   dist = path.join(root, "dist"),
   analysisDir = app.isPackaged
     ? path.join(process.resourcesPath, "music-analysis")
-    : path.join(root, "services/music-analysis");
+    : path.join(root, "services/music-analysis"),
+  practiceDir = app.isPackaged
+    ? path.join(root + ".unpacked", "dist/practice")
+    : path.join(root, "public/practice");
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "smallkan",
@@ -314,7 +317,7 @@ app.whenReady().then(async () => {
         let reference = "smallkan:track:" + id;
         const practice = /^practice-([0-9]{1,6})$/.exec(id);
         const candidate = practice
-          ? path.join(root, "public/practice", practice[1] + ".wav")
+          ? path.join(practiceDir, practice[1] + ".wav")
           : db.prepare("SELECT id FROM track WHERE id=?").get(id)
             ? path.join(media, id)
             : null;

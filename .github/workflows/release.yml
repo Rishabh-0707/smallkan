@@ -22,12 +22,15 @@ jobs:
           - platform: macOS
             runner: macos-15
             arch: arm64
+            executable: installers/mac-arm64/Smallkan.app/Contents/MacOS/Smallkan
           - platform: Windows
             runner: windows-2025
             arch: x64
+            executable: installers/win-unpacked/Smallkan.exe
           - platform: Linux
             runner: ubuntu-24.04
             arch: x64
+            executable: installers/linux-unpacked/smallkan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -45,6 +48,12 @@ jobs:
       - run: npm run package -- --${{ matrix.arch }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Smoke-test Linux package
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node tests/packaged.mjs "${{ matrix.executable }}"
+      - name: Smoke-test macOS and Windows packages
+        if: runner.os != 'Linux'
+        run: node tests/packaged.mjs "${{ matrix.executable }}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: smallkan-${{ matrix.platform }}-${{ matrix.arch }}

@@ -7,8 +7,12 @@ files:
   - dist/**/*
   - apps/desktop/main/**/*
   - apps/desktop/preload/**/*
+  - packages/music-library/preparation-schema.mjs
+  - packages/music-library/playlist-text.mjs
   - LICENSE
   - '!node_modules/**/*'
+asarUnpack:
+  - dist/practice/*.wav
 extraResources:
   - from: services/music-analysis
     to: music-analysis

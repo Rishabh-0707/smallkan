@@ -412,14 +412,17 @@ export class WebAudioEngine implements AudioEngine {
   diagnostics = new AudioDiagnostics();
   private diagnosticTimer: ReturnType<typeof setInterval>;
   private followTimer: ReturnType<typeof setInterval>;
-  private diagnosticState = () =>
-    this.diagnostics.context(
-      this.ctx.state,
+  private recoveryAttemptedAt: number | null = null;
+  private get playbackDemand() {
+    return (
       this.channels.A.playing ||
-        this.channels.B.playing ||
-        this.sequence ||
-        this.metronome,
+      this.channels.B.playing ||
+      this.sequence ||
+      this.metronome
     );
+  }
+  private diagnosticState = () =>
+    this.diagnostics.context(this.ctx.state, this.playbackDemand);
   ctx = new AudioContext({ latencyHint: "interactive" });
   bus = this.ctx.createGain();
   master = this.ctx.createGain();
@@ -514,18 +517,24 @@ export class WebAudioEngine implements AudioEngine {
       for (const c of Object.values(this.channels)) c.scheduleFollowing();
     }, 24);
     this.ctx.addEventListener("statechange", this.diagnosticState);
-    this.diagnosticTimer = setInterval(
-      () =>
-        this.diagnostics.sample(
-          performance.now(),
-          this.ctx.currentTime,
-          this.ctx.state,
-          this.channels.A.playing ||
-            this.channels.B.playing ||
-            this.sequence ||
-            this.metronome,
-        ),
-      300,
+    this.diagnosticTimer = setInterval(() => this.checkAudioClock(), 300);
+  }
+  private checkAudioClock() {
+    const { currentTime, state } = this.ctx;
+    const frozen = this.diagnostics.sample(
+      performance.now(),
+      currentTime,
+      state,
+      this.playbackDemand,
+    );
+    if (!frozen || this.readiness || this.recoveryAttemptedAt === currentTime)
+      return;
+    this.recoveryAttemptedAt = currentTime;
+    void this.resumeAudio(true).then(
+      () => this.diagnostics.recovery(true),
+      () => {
+        if (this.ctx.state !== "closed") this.diagnostics.recovery(false);
+      },
     );
   }
   async load(

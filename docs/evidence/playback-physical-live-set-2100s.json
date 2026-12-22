@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "requestedSeconds": 2100,
+  "elapsed": 2100.021333333333,
+  "checks": 25488,
+  "signalChecks": 25488,
+  "gapless": 58,
+  "crossfades": 116,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "sink": "system",
+  "outputTimestamp": {
+    "contextTime": 2100.078546,
+    "performanceTime": 2100436.600000143
+  },
+  "closed": "closed",
+  "playing": false,
+  "sequence": false,
+  "condition": "macOS, unmuted headless Chromium, built-in MacBook Air speakers (Core Audio), idle system and display sleep prevented",
+  "scope": "Direct decks, preloaded queue, repeated gapless handoffs and two- or four-second fades, deck-mix signal probes, sequencer and metronome, disposal",
+  "measurementLimit": "Deck-mix probes and native route evidence; no independent acoustic recording or Bluetooth qualification."
+}

@@ -21,6 +21,7 @@ export class AudioDiagnostics {
   private previous:
     { wall: number; audio: number; demand: boolean } | undefined;
   private stalling = false;
+  private frozenIntervals = 0;
   sample(wall: number, audio: number, state: string, demand: boolean) {
     const last = this.previous;
     this.previous = { wall, audio, demand };
@@ -35,7 +36,8 @@ export class AudioDiagnostics {
     if (this.samples.length > 120) this.samples.shift();
     if (!last || !demand || !last.demand || state !== "running") {
       this.stalling = false;
-      return;
+      this.frozenIntervals = 0;
+      return false;
     }
     const elapsed = wall - last.wall;
     const stalled =
@@ -53,6 +55,8 @@ export class AudioDiagnostics {
       );
     }
     this.stalling = stalled;
+    this.frozenIntervals = audio === last.audio ? this.frozenIntervals + 1 : 0;
+    return this.frozenIntervals >= 3;
   }
   context(state: string, demand: boolean) {
     if (demand && state !== "running" && state !== "closed") {
@@ -60,6 +64,16 @@ export class AudioDiagnostics {
       this.add("context", performance.now(), "Audio context entered " + state);
     }
     this.previous = undefined;
+    this.frozenIntervals = 0;
+  }
+  recovery(recovered: boolean) {
+    this.add(
+      "clock",
+      performance.now(),
+      recovered
+        ? "Audio clock resumed after automatic recovery"
+        : "Automatic audio recovery timed out. Check the output and use Resume audio.",
+    );
   }
   followLate(ms: number) {
     this.followDeadlines++;
@@ -93,6 +107,7 @@ export class AudioDiagnostics {
     this.samples = [];
     this.previous = undefined;
     this.stalling = false;
+    this.frozenIntervals = 0;
   }
   snapshot() {
     return {

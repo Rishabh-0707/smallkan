@@ -2549,3 +2549,7 @@ Live pad overdub records enabled notes on the nearest swung sixteenth of the act
 ## Verification increment · repeated live-set transitions
 
 The live-set reliability mode repeatedly exercises preloaded gapless handoffs and timed crossfades throughout a 35-minute direct-deck interval. Continuous following avoids rebuilding fresh native automation plans. The explicit Resume audio action can cycle a frozen running context while preserving the loaded decks. Product scope includes repeated and hardware qualification beyond this automated fixture.
+
+## Playback recovery increment
+
+During active playback the engine attempts one context recovery for a sustained frozen clock position and retains the sources and diagnostic evidence. The live-set qualification can exercise unmuted physical output while keeping the same transition, clock and signal assertions. Bluetooth profile changes remain controlled by the operating system.

@@ -1,0 +1,57 @@
+{
+  "status": "failed-no-clock-advance",
+  "requestedSeconds": 2100,
+  "elapsed": 221.23972789115646,
+  "checks": 2833,
+  "signalChecks": 2833,
+  "gapless": 6,
+  "crossfades": 12,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "sink": "system",
+  "outputTimestamp": {
+    "contextTime": 221.06296864172333,
+    "performanceTime": 221822.90000009537
+  },
+  "failedProbe": {
+    "previous": 221.37324263038548,
+    "clock": 221.37324263038548,
+    "wallDeltaMs": 78.29999995231628,
+    "reason": "No audio clock advance"
+  },
+  "lastDiagnosticSamples": [
+    {
+      "wall": 221148.80000019073,
+      "audio": 220.6940589569161,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 306.7000000476837,
+      "audioDelta": 301.8594104308363
+    },
+    {
+      "wall": 221442,
+      "audio": 220.9901133786848,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 293.19999980926514,
+      "audioDelta": 296.05442176870156
+    },
+    {
+      "wall": 221747.70000004768,
+      "audio": 221.29777777777778,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 305.7000000476837,
+      "audioDelta": 307.66439909297105
+    }
+  ],
+  "condition": "Unmuted headless Chromium, macOS physical system output initially using Bluetooth",
+  "hostObservation": "Core Audio confirmed Chromium opened the Bluetooth stream at startup. The OS reselected the built-in speakers at the time of the failed probe."
+}

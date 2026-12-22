@@ -11,6 +11,9 @@ const events = [];
 let server;
 const liveSet = process.env.SMALLKAN_LIVE_SET === "1";
 const silentSink = liveSet && process.env.SMALLKAN_SILENT_SINK === "1";
+const physicalOutput = liveSet && process.env.SMALLKAN_PHYSICAL_OUTPUT === "1";
+if (silentSink && physicalOutput)
+  throw Error("Choose either silent sink or physical output");
 const soakSeconds = Number(
   process.env.SMALLKAN_SOAK_SECONDS ?? (liveSet ? 2100 : 1200),
 );
@@ -80,7 +83,9 @@ try {
   await new Promise((r, j) =>
     server.once("error", j).listen(0, "127.0.0.1", r),
   );
-  browser = await chromium.launch();
+  browser = await chromium.launch({
+    ignoreDefaultArgs: physicalOutput ? ["--mute-audio"] : [],
+  });
   deadline = setTimeout(() => void browser.close(), (soakSeconds + 45) * 1000);
   const page = await browser.newPage();
   await page.goto("http://127.0.0.1:" + server.address().port);
@@ -102,6 +107,13 @@ try {
     .getByRole("button", { name: "Start reliability test", exact: true })
     .click();
   await page.getByRole("button", { name: "Running", exact: true }).waitFor();
+  if (physicalOutput) {
+    // The probes are upstream of this low-level physical monitor send.
+    await page.evaluate(() => {
+      const { ctx, master } = window.probeEngine;
+      master.gain.setValueAtTime(0.04, ctx.currentTime);
+    });
+  }
   if (silentSink) {
     await page.evaluate(async () => {
       const { ctx } = window.probeEngine;
@@ -371,9 +383,22 @@ try {
         await suspend.call(ctx);
       };
       try {
-        await engine.resumeAudio(true);
-        if (restarts !== 1 || engine.channels.A.source !== deckSourceBeforeRecovery)
+        const recoveryDeadline = performance.now() + 2500;
+        const recovered = () =>
+          engine.diagnostics.events.some(
+            (event) => event.detail === "Audio clock resumed after automatic recovery",
+          );
+        while (
+          !recovered() && performance.now() < recoveryDeadline
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        if (
+          restarts !== 1 || engine.channels.A.source !== deckSourceBeforeRecovery
+        )
           throw Error("Frozen-clock recovery did not preserve the playing source");
+        if (!recovered())
+          throw Error("Automatic recovery did not confirm clock progress");
       } finally {
         delete ctx.currentTime;
         ctx.suspend = suspend;
@@ -691,6 +716,10 @@ try {
     );
   if (liveSet) {
     assert(result.elapsed >= soakSeconds);
+    if (physicalOutput) {
+      assert.equal(result.sink, "system");
+      assert(result.outputTimestamp.performanceTime > 0);
+    }
     console.log(
       `PASS · ${result.elapsed.toFixed(1)}s live set, ${result.gapless} gapless handoffs, ${result.crossfades} crossfades and ${result.signalChecks}/${result.checks} nonzero deck-mix probes`,
     );

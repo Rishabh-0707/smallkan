@@ -1,0 +1,57 @@
+{
+  "status": "failed-no-clock-advance",
+  "requestedSeconds": 2100,
+  "elapsed": 1268.6506666666667,
+  "checks": 16240,
+  "signalChecks": 16240,
+  "gapless": 35,
+  "crossfades": 70,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "sink": "system",
+  "outputTimestamp": {
+    "contextTime": 1268.7626666666667,
+    "performanceTime": 0
+  },
+  "failedProbe": {
+    "previous": 1268.768,
+    "clock": 1268.768,
+    "wallDeltaMs": 81.59999990463257,
+    "reason": "No audio clock advance"
+  },
+  "lastDiagnosticSamples": [
+    {
+      "wall": 1268501.7000000477,
+      "audio": 1268.048,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 300.40000009536743,
+      "audioDelta": 298.66666666657693
+    },
+    {
+      "wall": 1268801.0999999046,
+      "audio": 1268.352,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 299.39999985694885,
+      "audioDelta": 304.0000000000873
+    },
+    {
+      "wall": 1269102.2000000477,
+      "audio": 1268.6506666666667,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 301.10000014305115,
+      "audioDelta": 298.66666666657693
+    }
+  ],
+  "condition": "Unmuted headless Chromium, macOS physical system output initially using the built-in speakers",
+  "hostObservation": "Core Audio switched the default output from built-in speakers to Bluetooth at the failed probe and opened the Bluetooth device for Chromium."
+}

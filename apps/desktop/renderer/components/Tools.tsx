@@ -632,8 +632,8 @@ function AudioDiagnosticsPanel() {
         {resuming ? "Checking audio…" : "Resume audio"}
       </button>
       <p>
-        Resume checks the clock and cycles the audio context once if it stays
-        frozen. Decks and diagnostic history are preserved.
+        Playback checks for a frozen clock and attempts one automatic recovery.
+        Resume audio lets you retry while keeping the decks and diagnostic history.
       </p>
       <details>
         <summary>Recent clock samples ({data.samples.length}/120)</summary>

@@ -86,6 +86,21 @@ describe("measured audio diagnostics", () => {
     d.sample(3100, 1.9, "running", false);
     expect(d.clockStalls).toBe(2);
   });
+  it("triggers recovery only after sustained active clock freeze", () => {
+    const d = new AudioDiagnostics();
+    expect(d.sample(0, 1, "running", true)).toBe(false);
+    expect(d.sample(900, 1, "running", true)).toBe(false);
+    expect(d.sample(1200, 1.1, "running", true)).toBe(false);
+    expect(d.sample(1500, 1.1, "running", true)).toBe(false);
+    expect(d.sample(1800, 1.1, "running", true)).toBe(false);
+    expect(d.sample(2100, 1.1, "running", true)).toBe(true);
+    expect(d.sample(2400, 1.1, "running", false)).toBe(false);
+    expect(d.sample(2700, 1.1, "running", true)).toBe(false);
+    d.context("suspended", true);
+    expect(d.sample(3000, 1.1, "suspended", true)).toBe(false);
+    d.context("running", true);
+    expect(d.sample(3300, 1.1, "running", true)).toBe(false);
+  });
   it("counts context interruptions and bounded scheduler history with reset", () => {
     const d = new AudioDiagnostics();
     d.context("suspended", false);

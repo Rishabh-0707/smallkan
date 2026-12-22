@@ -28,6 +28,7 @@ try {
               ? "hat"
               : "click",
         step: this.nextStep,
+        level,
         time,
       });
       const event = events.at(-1);
@@ -42,6 +43,7 @@ try {
     try {
       // Freeze only the interval callback, then edit 5 ms before a beat boundary.
       // Edit handlers must refill synchronously rather than depend on the next 24 ms wake.
+      engine.pattern.rows[0].fill(true);
       await engine.sequenceToggle();
       clearInterval(engine.timer);
       engine.epoch = engine.ctx.currentTime + 0.005;
@@ -60,6 +62,32 @@ try {
       engine.pumpClock();
       if (engine.diagnostics.lateSteps)
         throw Error("Near-boundary edit missed a rhythm deadline");
+      engine.stopSequence();
+      events.length = 0;
+
+      const dynamics = generate("House");
+      dynamics.rows = dynamics.rows.map((r) => r.map(() => false));
+      dynamics.rows[0][0] = true;
+      dynamics.probabilities = dynamics.rows.map((r) => r.map(() => 1));
+      dynamics.velocities = dynamics.rows.map((r) => r.map(() => 1));
+      dynamics.probabilities[0][0] = 0;
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      engine.setPattern(dynamics);
+      await engine.sequenceToggle();
+      await new Promise((r) => setTimeout(r, 350));
+      if (events.some((e) => e.kind === "kick"))
+        throw Error("Zero chance emitted audio source");
+      engine.stopSequence();
+      events.length = 0;
+      dynamics.probabilities[0][0] = 1;
+      dynamics.velocities[0][0] = 0.25;
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      engine.setPattern(dynamics);
+      await engine.sequenceToggle();
+      await new Promise((r) => setTimeout(r, 350));
+      const dynamicHit = events.find((e) => e.kind === "kick");
+      if (!dynamicHit || Math.abs(dynamicHit.level - 0.74 * 0.25) > 1e-8)
+        throw Error("Velocity did not reach real source gain");
       engine.stopSequence();
       events.length = 0;
       engine.setTempo(240);

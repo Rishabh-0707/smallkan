@@ -33,7 +33,8 @@ export function BeatLab() {
     p = audio.pattern,
     [voice, setVoice] = useState(0),
     [step, setStep] = useState(-1),
-    [bar, setBar] = useState(0);
+    [bar, setBar] = useState(0),
+    [editStep, setEditStep] = useState(0);
   const length = patternSteps(p),
     visibleBar = Math.min(bar, length / 16 - 1);
   useEffect(() => {
@@ -235,6 +236,8 @@ export function BeatLab() {
                       (visibleBar * 16 + s === step ? "current" : "")
                     }
                     onClick={() => {
+                      setVoice(v);
+                      setEditStep(visibleBar * 16 + s);
                       p.rows[v][visibleBar * 16 + s] = !on;
                       audio.setPattern(p);
                       note("pattern");
@@ -244,6 +247,81 @@ export function BeatLab() {
                 ))}
             </div>
           ))}
+        </div>
+        <div className="collection-tools">
+          <label>
+            Step properties · {voices[voice]}
+            <select
+              aria-label="Edit step properties"
+              value={editStep}
+              onChange={(e) => setEditStep(Number(e.target.value))}
+            >
+              {Array.from({ length: 64 }, (_, i) => (
+                <option key={i} value={i}>
+                  Step {i + 1}
+                  {i >= length ? " (inactive bar)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Velocity
+            <input
+              aria-label="Step velocity"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              value={p.velocities?.[voice][editStep] ?? 1}
+              onChange={(e) => {
+                const matrix =
+                  p.velocities ?? p.rows.map((r) => r.map(() => 1));
+                matrix[voice][editStep] = Number(e.target.value);
+                audio.setPattern({ ...p, velocities: matrix });
+                refresh();
+              }}
+            />
+            <output>
+              {Math.round((p.velocities?.[voice][editStep] ?? 1) * 100)}%
+            </output>
+          </label>
+          <label>
+            Probability
+            <input
+              aria-label="Step probability"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              value={p.probabilities?.[voice][editStep] ?? 1}
+              onChange={(e) => {
+                const matrix =
+                  p.probabilities ?? p.rows.map((r) => r.map(() => 1));
+                matrix[voice][editStep] = Number(e.target.value);
+                audio.setPattern({ ...p, probabilities: matrix });
+                refresh();
+              }}
+            />
+            <output>
+              {Math.round((p.probabilities?.[voice][editStep] ?? 1) * 100)}%
+            </output>
+          </label>
+          <button
+            onClick={() => {
+              audio.setPattern({
+                ...p,
+                chanceSeed: ((p.chanceSeed ?? 0) + 1) >>> 0,
+              });
+              refresh();
+            }}
+          >
+            New chance sequence
+          </button>
+          <small>
+            Velocity scales each hit's level. Probability chooses whether an
+            enabled hit plays; 0% is silent, 100% always plays. Live edits keep
+            the same chance for an already planned musical step.
+          </small>
         </div>
         <div className="channel-volume">
           <b>{voices[voice]}</b>

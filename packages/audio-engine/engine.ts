@@ -14,6 +14,7 @@ import {
   generate,
   normalizePattern,
   patternSteps,
+  stepLevel,
   stepTime,
   nextStepAt,
   soundingStepAt,
@@ -830,24 +831,12 @@ export class WebAudioEngine implements AudioEngine {
         );
       else {
         this.tickTimes.set(this.nextStep, this.nextTime);
-        const step =
-          ((this.nextStep % patternSteps(this.pattern)) +
-            patternSteps(this.pattern)) %
-          patternSteps(this.pattern);
         const when = Math.max(this.ctx.currentTime, this.nextTime);
         if (this.sequence)
-          this.pattern.rows.forEach((row, v) => {
-            if (
-              row[step] &&
-              !this.pattern.muted[v] &&
-              (this.pattern.solo === null || this.pattern.solo === v)
-            )
-              this.playBuffer(
-                this.samples[v],
-                when,
-                this.pattern.volumes[v],
-                this.sequenceNodes,
-              );
+          this.pattern.rows.forEach((_row, v) => {
+            const level = stepLevel(this.pattern, v, this.nextStep);
+            if (level > 0)
+              this.playBuffer(this.samples[v], when, level, this.sequenceNodes);
           });
         if (this.metronome && this.nextStep % 4 === 0)
           this.playBuffer(

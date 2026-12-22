@@ -31,3 +31,5 @@ The full twenty-minute run reached its final assertions but failed on an observe
 Direct-path preloaded source boundaries and timed equal-power crossfades are now available. Latency-compensated locked/following transitions, phrase/beat-aware intelligent automix and device listening qualification remain release work.
 
 The avoidable live-edit replan gap is corrected and one full thirty-minute software run now passes the strict timing/signal/cleanup gate. Physical device listening, key-lock transient quality and repeated handoffs throughout a full set remain separate qualification work.
+
+Beat Lab now includes manual per-step velocity and probability. Remaining production work includes per-instrument microtiming, MIDI/pressure input, quantized pad recording, banks and song arrangement.

@@ -1,0 +1,50 @@
+{
+  "status": "failed-no-clock-advance",
+  "requestedSeconds": 2100,
+  "elapsed": 744.96,
+  "checks": 9304,
+  "signalChecks": 9304,
+  "gapless": 21,
+  "crossfades": 40,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "outputTimestamp": {
+    "contextTime": 745.0666666666667,
+    "performanceTime": 0
+  },
+  "lastDiagnosticSamples": [
+    {
+      "wall": 744591.6999998093,
+      "audio": 744.3306666666666,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 302.89999985694885,
+      "audioDelta": 303.9999999999736
+    },
+    {
+      "wall": 744889.0999999046,
+      "audio": 744.6293333333333,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 297.40000009536743,
+      "audioDelta": 298.6666666666906
+    },
+    {
+      "wall": 745191.2999999523,
+      "audio": 744.928,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 302.2000000476837,
+      "audioDelta": 298.6666666666906
+    }
+  ],
+  "condition": "macOS headless Chromium with idle system sleep prevented",
+  "hostObservation": "Core Audio switched the default output to Bluetooth immediately before this failure. The December 21 sustained-clock failure also coincided with a default-output change."
+}

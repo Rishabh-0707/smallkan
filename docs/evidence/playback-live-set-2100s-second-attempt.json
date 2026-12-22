@@ -1,0 +1,56 @@
+{
+  "status": "failed-no-clock-advance",
+  "requestedSeconds": 2100,
+  "elapsed": 713.317006802721,
+  "checks": 9136,
+  "signalChecks": 9136,
+  "gapless": 20,
+  "crossfades": 39,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "outputTimestamp": {
+    "contextTime": 713.2210406780046,
+    "performanceTime": 713786.5
+  },
+  "failedProbe": {
+    "previous": 713.3866666666667,
+    "clock": 713.3866666666667,
+    "wallDeltaMs": 91,
+    "reason": "No audio clock advance"
+  },
+  "lastDiagnosticSamples": [
+    {
+      "wall": 713148.0999999046,
+      "audio": 712.74231292517,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 304.89999985694885,
+      "audioDelta": 301.85941043077946
+    },
+    {
+      "wall": 713443.0999999046,
+      "audio": 713.0383673469388,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 295,
+      "audioDelta": 296.0544217687584
+    },
+    {
+      "wall": 713748.5999999046,
+      "audio": 713.3460317460317,
+      "state": "running",
+      "demand": true,
+      "wallDelta": 305.5,
+      "audioDelta": 307.6643990929142
+    }
+  ],
+  "condition": "macOS headless Chromium with idle system and display sleep prevented",
+  "hostObservation": "Core Audio stopped and restarted Bluetooth playback on a different profile at the time of the failed probe."
+}

@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "requestedSeconds": 2100,
+  "elapsed": 2100.1113832199544,
+  "checks": 26903,
+  "signalChecks": 26903,
+  "gapless": 58,
+  "crossfades": 116,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "contextState": "running",
+  "sink": "none",
+  "outputTimestamp": {
+    "contextTime": 2100.6654770136056,
+    "performanceTime": 2101667.4000000954
+  },
+  "closed": "closed",
+  "playing": false,
+  "sequence": false,
+  "condition": "macOS headless Chromium, explicit silent Web Audio sink, idle system and display sleep prevented",
+  "scope": "Direct deck playback, real preloaded queue controller, gapless handoffs, two- and four-second fades, independent deck-mix probes, sequencer, metronome and disposal."
+}

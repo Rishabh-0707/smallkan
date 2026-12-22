@@ -100,6 +100,14 @@ npm run test:beat-lab
 
 The integration flows exercise deck transport, mode changes, cue and loop controls, keyboard focus handling, saved patterns, sample scheduling, real audio import, duplicate detection, session recovery and lesson progression. They decode a master recording and check its PCM peak. The Python tests compare estimates with all six original scores and check missing-data behavior. Manual device and listening checks are described in docs/DEVELOPMENT_GUIDE.md.
 
+## Continuous integration and desktop releases
+
+GitHub Actions runs the production build, lint, Vitest, Python DSP tests, and Playwright browser and Electron checks on branch pushes and pull requests. The physical-output soak remains a separate device test.
+
+Run **Desktop release** manually in GitHub Actions to build installer artifacts without creating a release. A pushed version tag matching `package.json` (for example, `v0.1.0`) reruns the checks, builds a DMG for Apple Silicon, an NSIS installer for Windows x64 and an AppImage for Linux x64, then attaches them to a draft GitHub release. To package for the current host locally, run `npm run package`. Output goes to `installers/`.
+
+These are preview builds. macOS uses ad hoc signing and the installer is not notarized. Windows installers are unsigned. Python and its dependencies are optional and installed separately for track analysis. Playback and mixing work with the bundled practice tracks without Python.
+
 ## Scope and next milestone
 
 The draft uses whole-track decoding, projected constant-tempo grids and playback-rate pitch changes. Limit imports to 100 MiB and twenty minutes per track. Filename and embedded tag fallback apply when metadata is incomplete. Inference on a short excerpt can miss a later tempo or key change. Automatic suggestions use deterministic local rules. The recording remains in memory until export. Long recording sessions, large-library performance, headphone cue routing, hardware latency, signed packaging and cross-platform distribution require further work.

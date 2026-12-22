@@ -1,0 +1,77 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Package ${{ matrix.platform }} (${{ matrix.arch }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+            arch: arm64
+          - platform: Windows
+            runner: windows-2025
+            arch: x64
+          - platform: Linux
+            runner: ubuntu-24.04
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: node -e "const version = require('./package.json').version; if (process.env.GITHUB_REF_NAME !== 'v' + version) throw Error('Release tag must match package.json version ' + version)"
+      - run: npm ci
+      - run: npm run package -- --${{ matrix.arch }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: smallkan-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            installers/*.dmg
+            installers/*.exe
+            installers/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: Create draft GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: smallkan-*
+          merge-multiple: true
+          path: installers
+      - name: Attach installers to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --verify-tag --draft --generate-notes --title "Smallkan $GITHUB_REF_NAME"

@@ -628,7 +628,7 @@ Rows trace the supplied master specification, including requirements repeated ac
 | SK-E2F118034 | OpenTelemetry | All | P2 | Storage schema and permissions | Exercise openTelemetry in its target workflow and verify the outcome after repeat use. | PLANNED | Reserved for the roadmap milestone. |
 | SK-BD025C814 | Prometheus | All | P2 | Storage schema and permissions | Exercise prometheus in its target workflow and verify the outcome after repeat use. | PLANNED | Reserved for the roadmap milestone. |
 | SK-C10F0D92A | Grafana | All | P2 | Storage schema and permissions | Exercise grafana in its target workflow and verify the outcome after repeat use. | PLANNED | Reserved for the roadmap milestone. |
-| SK-0A8A8B6B1 | GitHub Actions | All | P2 | Storage schema and permissions | Exercise gitHub Actions in its target workflow and verify the outcome after repeat use. | PLANNED | Reserved for the roadmap milestone. |
+| SK-0A8A8B6B1 | GitHub Actions | All | P2 | GitHub-hosted runners and versioned workflows | Verify push and PR checks and build desktop installers through a manual or tagged release run | IMPLEMENTED | CI runs build, lint, Vitest, Python DSP and Playwright. The release workflow produces preview installers and drafts releases for version tags. Signing and notarization remain future work. |
 | SK-51344B342 | Terraform when infrastructure becomes necessary | All | P2 | Storage schema and permissions | Exercise terraform when infrastructure becomes necessary in its target workflow and verify the outcome after repeat use. | PLANNED | Reserved for the roadmap milestone. |
 
 ## 6.5 Mobile controller

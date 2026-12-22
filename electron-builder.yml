@@ -1,0 +1,28 @@
+appId: app.smallkan.desktop
+productName: Smallkan
+artifactName: smallkan-${version}-${os}-${arch}.${ext}
+directories:
+  output: installers
+files:
+  - dist/**/*
+  - apps/desktop/main/**/*
+  - apps/desktop/preload/**/*
+  - LICENSE
+  - '!node_modules/**/*'
+extraResources:
+  - from: services/music-analysis
+    to: music-analysis
+    filter:
+      - analyze.py
+      - tempo_changes.py
+      - requirements.txt
+mac:
+  target: dmg
+  category: public.app-category.music
+  identity: '-'
+  notarize: false
+win:
+  target: nsis
+linux:
+  target: AppImage
+  category: AudioVideo

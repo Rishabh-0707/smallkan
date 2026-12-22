@@ -102,6 +102,9 @@ class Channel {
   private retiredKeyNodes = new Set<Promise<void>>();
   private ratePlan: RatePoint[] = [];
   private scheduledUntil = 0;
+  private plannedTrack: Track | null = null;
+  private plannedLoop: Region | null = null;
+  private plannedBpm: number | null = null;
   revision = 0;
   input: GainNode;
   low: BiquadFilterNode;
@@ -217,6 +220,16 @@ class Channel {
   scheduleFollowing() {
     if (!this.source || !this.buffer || !this.track || this.followBpm === null)
       return;
+    const now = this.ctx.currentTime;
+    // Keep native automation in place while its plan still has half a second
+    // of coverage. A new grid, loop, or tempo takes effect on the next pump.
+    if (
+      this.scheduledUntil - now > 0.5 &&
+      this.plannedTrack === this.track &&
+      this.plannedLoop === this.loop &&
+      this.plannedBpm === this.followBpm
+    )
+      return;
     if (!canFollow(this.track, this.followBpm)) {
       this.stopFollowing();
       this.onFollowError(
@@ -224,8 +237,7 @@ class Channel {
       );
       return;
     }
-    const now = this.ctx.currentTime,
-      at = this.positionAt(now);
+    const at = this.positionAt(now);
     if (this.scheduledUntil && now > this.scheduledUntil)
       this.onFollowLate((now - this.scheduledUntil) * 1000);
     this.ratePlan = followPlan(
@@ -242,6 +254,9 @@ class Channel {
       this.setSourceRate(point.rate, point.time);
     this.settings.rate = this.ratePlan[0].rate;
     this.scheduledUntil = now + 0.75;
+    this.plannedTrack = this.track;
+    this.plannedLoop = this.loop;
+    this.plannedBpm = this.followBpm;
   }
   stopFollowing() {
     const now = this.ctx.currentTime,
@@ -251,6 +266,9 @@ class Channel {
     this.followBpm = null;
     this.ratePlan = [];
     this.scheduledUntil = 0;
+    this.plannedTrack = null;
+    this.plannedLoop = null;
+    this.plannedBpm = null;
     this.offset = at;
     this.started = now;
     this.settings.rate = rate;
@@ -616,9 +634,15 @@ export class WebAudioEngine implements AudioEngine {
     ch.setKeyLock(on);
   }
   private readiness: Promise<void> | null = null;
-  async resumeAudio() {
+  async resumeAudio(restartIfStalled = false) {
     if (!this.readiness) {
-      const task = awaitAudioReady(this.ctx);
+      const restart = restartIfStalled
+        ? async () => {
+            await this.ctx.suspend();
+            if (this.ctx.state !== "closed") await this.ctx.resume();
+          }
+        : undefined;
+      const task = awaitAudioReady(this.ctx, undefined, restart);
       this.readiness = task;
       void task
         .finally(() => {

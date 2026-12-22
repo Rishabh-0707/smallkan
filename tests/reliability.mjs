@@ -9,20 +9,25 @@ import { resolve, join, extname, sep } from "node:path";
 let latest;
 const events = [];
 let server;
-const soakSeconds = Number(process.env.SMALLKAN_SOAK_SECONDS ?? 1200);
+const liveSet = process.env.SMALLKAN_LIVE_SET === "1";
+const silentSink = liveSet && process.env.SMALLKAN_SILENT_SINK === "1";
+const soakSeconds = Number(
+  process.env.SMALLKAN_SOAK_SECONDS ?? (liveSet ? 2100 : 1200),
+);
+const outputDir = process.env.SMALLKAN_REPORT_DIR ?? "test-results";
 if (!Number.isFinite(soakSeconds) || soakSeconds < 10 || soakSeconds > 3600)
   throw Error("SMALLKAN_SOAK_SECONDS must be 10–3600");
 const bundle = await mkdtemp(join(tmpdir(), "smallkan-soak-"));
 let browser;
 let deadline;
 try {
-  await mkdir("test-results", { recursive: true });
+  await mkdir(outputDir, { recursive: true });
   await Promise.all(
     [
       "reliability.json",
       "reliability-failure.json",
       "reliability-progress.json",
-    ].map((name) => rm("test-results/" + name, { force: true })),
+    ].map((name) => rm(join(outputDir, name), { force: true })),
   );
   // Serve an immutable bundle without a development client or live reload.
   await build({
@@ -86,7 +91,7 @@ try {
   await page.exposeFunction("reportReliability", async (report) => {
     latest = report;
     await writeFile(
-      "test-results/reliability-progress.json",
+      join(outputDir, "reliability-progress.json"),
       JSON.stringify(report, null, 2),
     );
     console.log(
@@ -97,7 +102,14 @@ try {
     .getByRole("button", { name: "Start reliability test", exact: true })
     .click();
   await page.getByRole("button", { name: "Running", exact: true }).waitFor();
-  const result = await page.evaluate(async (soakSeconds) => {
+  if (silentSink) {
+    await page.evaluate(async () => {
+      const { ctx } = window.probeEngine;
+      await ctx.setSinkId({ type: "none" });
+      if (ctx.sinkId.type !== "none") throw Error("Silent sink was not selected");
+    });
+  }
+  const exerciseBaseline = async (soakSeconds) => {
     const engine = window.probeEngine;
     const track = {
       id: "test",
@@ -334,13 +346,38 @@ try {
       if (!engine.sync("B"))
         throw Error("Dynamic-grid sync rejected a valid rate");
       const { beatAt } = await import("/engine.js");
-      const phaseA = beatAt(engine.channels.A.track, engine.channels.A.at) % 1;
-      const phaseB = beatAt(engine.channels.B.track, engine.channels.B.at) % 1;
+      const phaseA =
+        beatAt(engine.channels.A.track, engine.channels.A.at) % 1;
+      const phaseB =
+        beatAt(engine.channels.B.track, engine.channels.B.at) % 1;
       const distance = Math.abs(phaseA - phaseB);
       if (Math.min(distance, 1 - distance) > 0.05)
         throw Error("Dynamic-grid phase sync drifted");
       engine.channels.A.setLoop(8);
       engine.channels.B.setLoop(8);
+      // Simulate a frozen reading while exercising the real context restart.
+      const { ctx } = engine;
+      const frozenClock = ctx.currentTime;
+      const suspend = ctx.suspend;
+      const deckSourceBeforeRecovery = engine.channels.A.source;
+      let restarts = 0;
+      Object.defineProperty(ctx, "currentTime", {
+        configurable: true,
+        get: () => frozenClock,
+      });
+      ctx.suspend = async () => {
+        restarts++;
+        delete ctx.currentTime;
+        await suspend.call(ctx);
+      };
+      try {
+        await engine.resumeAudio(true);
+        if (restarts !== 1 || engine.channels.A.source !== deckSourceBeforeRecovery)
+          throw Error("Frozen-clock recovery did not preserve the playing source");
+      } finally {
+        delete ctx.currentTime;
+        ctx.suspend = suspend;
+      }
       // Induce observed context interruption and scheduler lateness before the soak.
       await engine.ctx.suspend();
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -380,6 +417,27 @@ try {
       await engine.setKeyLock("B", true);
       if (!engine.follow("A", true) || !engine.follow("B", true))
         throw Error("Continuous following was rejected");
+      // Record actual rate-automation rewrites while a buffered plan is fresh.
+      const rateParam = engine.channels.A.source.playbackRate;
+      const cancelRate = rateParam.cancelScheduledValues;
+      let rewrites = 0;
+      rateParam.cancelScheduledValues = (time) => {
+        rewrites++;
+        return cancelRate.call(rateParam, time);
+      };
+      try {
+        for (let i = 0; i < 16; i++) engine.channels.A.scheduleFollowing();
+        if (rewrites !== 0)
+          throw Error("Reused follower plan rewrote native automation");
+        engine.setTempo(121);
+        if (rewrites !== 1)
+          throw Error(
+            "Tempo change did not immediately replace follower automation",
+          );
+        engine.setTempo(120);
+      } finally {
+        rateParam.cancelScheduledValues = cancelRate;
+      }
       // Render a known changing-tempo pulse train through the same rate planner.
       const { followPlan } = await import("/engine.js");
       const offline = new OfflineAudioContext(1, 48000 * 5, 48000);
@@ -524,7 +582,9 @@ try {
       engine.seek("A", engine.channels.A.buffer.duration);
       await engine.toggle("A");
       if (engine.channels.A.at > 1)
-        throw Error("Ended following deck did not restart near its first beat");
+        throw Error(
+          "Ended following deck did not restart near its first beat",
+        );
       const oldTempo = engine.tempo;
       let rejected = false;
       try {
@@ -589,7 +649,20 @@ try {
       await engine.dispose();
       throw error;
     }
-  }, soakSeconds);
+  };
+  const exerciseSet = async (soakSeconds) => {
+    const { exerciseLiveSet } = await import("/engine.js");
+    const engine = window.probeEngine;
+    return exerciseLiveSet(
+      engine,
+      soakSeconds,
+      window.reportReliability,
+    );
+  };
+  const result = await page.evaluate(
+    liveSet ? exerciseSet : exerciseBaseline,
+    soakSeconds,
+  );
   assert(result.checks >= soakSeconds * 2);
   assert(result.signalChecks >= result.checks * 0.9);
   assert(result.elapsed >= soakSeconds * 0.9);
@@ -605,8 +678,9 @@ try {
       sequence: false,
     },
   );
+  latest = result;
   await writeFile(
-    "test-results/reliability.json",
+    join(outputDir, "reliability.json"),
     JSON.stringify(result, null, 2),
   );
   if (soakSeconds >= 1200)
@@ -615,13 +689,19 @@ try {
       [],
       "Full-duration clean playback qualification failed",
     );
-  console.log(
-    `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
-  );
+  if (liveSet) {
+    assert(result.elapsed >= soakSeconds);
+    console.log(
+      `PASS · ${result.elapsed.toFixed(1)}s live set, ${result.gapless} gapless handoffs, ${result.crossfades} crossfades and ${result.signalChecks}/${result.checks} nonzero deck-mix probes`,
+    );
+  } else
+    console.log(
+      `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,
+    );
 } catch (error) {
-  await mkdir("test-results", { recursive: true });
+  await mkdir(outputDir, { recursive: true });
   await writeFile(
-    "test-results/reliability-failure.json",
+    join(outputDir, "reliability-failure.json"),
     JSON.stringify(
       {
         requestedSeconds: soakSeconds,

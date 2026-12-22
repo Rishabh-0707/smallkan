@@ -2545,3 +2545,7 @@ Manual per-step velocity and probability now control the shared sequencer, with 
 ## Implemented increment · quantized recording and instrument delay
 
 Live pad overdub records enabled notes on the nearest swung sixteenth of the active loop. Per-instrument 0–50 ms delay provides bounded late microtiming. Saved patterns remain compatible and transient recording is disarmed on stop/restart. Early offsets, count-in, erase recording, audio capture and input-latency compensation remain future work.
+
+## Verification increment · repeated live-set transitions
+
+The live-set reliability mode repeatedly exercises preloaded gapless handoffs and timed crossfades throughout a 35-minute direct-deck interval. Continuous following avoids rebuilding fresh native automation plans. The explicit Resume audio action can cycle a frozen running context while preserving the loaded decks. Product scope includes repeated and hardware qualification beyond this automated fixture.

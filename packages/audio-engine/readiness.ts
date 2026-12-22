@@ -2,6 +2,7 @@
 export async function awaitAudioReady(
   context: Pick<AudioContext, "state" | "currentTime" | "resume">,
   timeoutMs = 1500,
+  restart?: () => Promise<void>,
 ): Promise<void> {
   if (context.state === "closed")
     throw Error("Audio engine is closed. Reopen the application.");
@@ -10,10 +11,23 @@ export async function awaitAudioReady(
   let expired = false;
   const bounded = (async () => {
     await context.resume();
-    const start = context.currentTime;
-    while (!expired && context.state !== "closed") {
+    let start = context.currentTime;
+    const restartAt = performance.now() + 400;
+    let restarted = false;
+    while (!expired) {
       await new Promise((resolve) => setTimeout(resolve, 20));
+      if (expired || context.state === "closed") break;
       if (context.state === "running" && context.currentTime > start) return;
+      if (
+        restart &&
+        !restarted &&
+        context.state === "running" &&
+        performance.now() >= restartAt
+      ) {
+        restarted = true;
+        await restart();
+        start = context.currentTime;
+      }
     }
     if (!expired) throw Error("Audio engine closed during startup");
   })();

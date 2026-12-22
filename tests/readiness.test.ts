@@ -46,3 +46,33 @@ it("bounds a hung resume and a frozen clock and rejects closed contexts", async 
     vi.useRealTimers();
   }
 });
+
+it("restarts a frozen running context once on explicit recovery", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  let clock = 0;
+  const context = {
+    state: "running" as AudioContextState,
+    get currentTime() {
+      return clock;
+    },
+    resume: async () => {},
+  };
+  const restart = vi.fn(async () => {});
+  try {
+    let ready = false;
+    const task = awaitAudioReady(context, undefined, restart).then(
+      () => (ready = true),
+    );
+    await vi.advanceTimersByTimeAsync(399);
+    expect(restart).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(ready).toBe(false);
+    clock = 0.01;
+    await vi.advanceTimersByTimeAsync(20);
+    await task;
+    expect(ready).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

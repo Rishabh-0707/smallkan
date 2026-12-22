@@ -620,7 +620,7 @@ function AudioDiagnosticsPanel() {
         onClick={async () => {
           setResuming(true);
           try {
-            await audio.resumeAudio();
+            await audio.resumeAudio(true);
             notify("Audio clock is advancing");
           } catch (error) {
             notify(message(error));
@@ -632,8 +632,8 @@ function AudioDiagnosticsPanel() {
         {resuming ? "Checking audio…" : "Resume audio"}
       </button>
       <p>
-        Resume checks the clock without restarting decks or clearing evidence. A
-        running clock does not confirm audible output.
+        Resume checks the clock and cycles the audio context once if it stays
+        frozen. Decks and diagnostic history are preserved.
       </p>
       <details>
         <summary>Recent clock samples ({data.samples.length}/120)</summary>

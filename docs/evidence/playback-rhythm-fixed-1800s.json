@@ -1,0 +1,27 @@
+{
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 0,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": []
+  },
+  "keyShortBlocks": [
+    0,
+    301
+  ],
+  "keyBlocks": [
+    675000,
+    675000
+  ],
+  "checks": 7031,
+  "signalChecks": 7031,
+  "elapsed": 1800.1546666666666,
+  "closed": "closed",
+  "playing": false,
+  "sequence": false,
+  "status": "passed-clean-qualification",
+  "condition": "macOS Chromium; caffeinate -i prevents idle system sleep",
+  "scope": "Gapless/crossfade/takeover fixtures before thirty-minute dual-key-lock/following/sequencer/metronome interval; software signal and timing, not device listening"
+}

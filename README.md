@@ -265,3 +265,9 @@ The handoff milestone completed a 30-minute regression with 7,102/7,102 nonzero 
 Live tempo and pattern edits now refill the rhythm look-ahead immediately after cancelling/replanning future notes. They no longer leave a near-boundary step waiting for the next 24 ms scheduler wake. Missed-step thresholds and the strict full-duration qualification gate are unchanged.
 
 After the rhythm-refill fix, the full 30-minute run passed strict clean qualification: 1,800.2 audio-clock seconds, 7,031/7,031 nonzero output checks and zero late steps/clock stalls/follower misses. Handoff and crossfade fixtures and cleanup passed. Evidence and limitations are in docs/evidence/playback-rhythm-fixed-1800s.json and docs/VERIFICATION.md.
+
+## Step velocity and probability
+
+In Beat Lab, select an instrument and choose a step under Step properties. Velocity scales that step’s instrument level from 0–100%; probability controls whether an enabled note plays. A disabled step stays silent regardless of these values. Edits to inactive bars survive shortening/re-expanding the pattern. Save/Load persists both matrices and the chance seed. Existing patterns default to 100% for both values and keep their original sound. Performance pads retain their instrument volume. MIDI/pressure velocity input remains future work.
+
+Chance uses a deterministic hash of the saved seed, instrument and absolute musical step, so the same pending step keeps its decision during live rescheduling. Later cycles can differ. New chance sequence advances the saved seed; it intentionally changes future decisions. Restart timing/epoch changes can change the absolute step sequence, so this is not a recorded performance replay. Zero probability is always silent and 100% always plays. Velocity is a gain multiplier, not a different sample timbre.

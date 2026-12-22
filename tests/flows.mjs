@@ -193,6 +193,29 @@ export async function exercise(page, desktop = null) {
   );
   await page.getByLabel("Edit bar 4", { exact: true }).click();
   assert.notEqual(await last.getAttribute("aria-pressed"), prior);
+  await page
+    .getByLabel("Edit step properties", { exact: true })
+    .selectOption("63");
+  await page.getByLabel("Step velocity", { exact: true }).focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.getByLabel("Step probability", { exact: true }).focus();
+  await page.keyboard.press("Home");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  await page
+    .getByLabel("Edit step properties", { exact: true })
+    .selectOption("63");
+  assert.equal(
+    await page.getByLabel("Step velocity", { exact: true }).inputValue(),
+    "0.01",
+  );
+  assert.equal(
+    await page.getByLabel("Step probability", { exact: true }).inputValue(),
+    "0",
+  );
   await preparationChecks(page);
   await smartPlaylistChecks(page, desktop);
   await queueExchangeChecks(page, desktop);

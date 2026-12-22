@@ -2537,3 +2537,7 @@ Opt-in one-head preloading, shared audio-clock source boundaries and automatic e
 ## Correctness increment · immediate rhythm replanning
 
 Tempo and pattern edits refill cancelled rhythm scheduling synchronously, preserving the existing consumed-step deduplication and native audio start times. This addresses a reproducible near-boundary deadline gap; full performance/device qualification remains evidence-based.
+
+## Implemented increment · step dynamics
+
+Manual per-step velocity and probability now control the shared sequencer, with backward-compatible saved data and stable seeded decisions during replanning. Hidden-bar values persist. MIDI/pressure input, recorded performance replay and per-instrument microtiming remain planned; the full product scope above is retained.

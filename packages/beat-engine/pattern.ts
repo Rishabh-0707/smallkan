@@ -65,6 +65,9 @@ export type StepCount = (typeof stepCounts)[number];
 export interface Pattern {
   steps?: StepCount;
   swing?: number;
+  velocities?: number[][];
+  probabilities?: number[][];
+  chanceSeed?: number;
   genre: string;
   rows: boolean[][];
   volumes: number[];
@@ -96,6 +99,7 @@ export function generate(
     volumes: Array(16).fill(0.74),
     muted: Array(16).fill(false),
     solo: null,
+    chanceSeed: seed === undefined ? 0 : seed >>> 0,
   };
 }
 export function validPattern(p: unknown): p is Pattern {
@@ -116,6 +120,24 @@ export function validPattern(p: unknown): p is Pattern {
         r.length === a.rows[0].length &&
         r.every((x) => typeof x === "boolean"),
     ) &&
+    [a.velocities, a.probabilities].every(
+      (matrix) =>
+        matrix === undefined ||
+        (Array.isArray(matrix) &&
+          matrix.length === 16 &&
+          matrix.every(
+            (row) =>
+              Array.isArray(row) &&
+              row.length === a.rows[0].length &&
+              row.every(
+                (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+              ),
+          )),
+    ) &&
+    (a.chanceSeed === undefined ||
+      (Number.isInteger(a.chanceSeed) &&
+        a.chanceSeed >= 0 &&
+        a.chanceSeed <= 0xffffffff)) &&
     Array.isArray(a.volumes) &&
     a.volumes.length === 16 &&
     a.volumes.every((x) => Number.isFinite(x) && x >= 0 && x <= 1) &&
@@ -139,6 +161,19 @@ export function normalizePattern(pattern: Pattern): Pattern {
     rows: pattern.rows.map((row) =>
       Array.from({ length: 64 }, (_, i) => row[i % row.length]),
     ),
+    velocities: Array.from({ length: 16 }, (_, v) =>
+      Array.from(
+        { length: 64 },
+        (_, i) => pattern.velocities?.[v][i % pattern.rows[v].length] ?? 1,
+      ),
+    ),
+    probabilities: Array.from({ length: 16 }, (_, v) =>
+      Array.from(
+        { length: 64 },
+        (_, i) => pattern.probabilities?.[v][i % pattern.rows[v].length] ?? 1,
+      ),
+    ),
+    chanceSeed: pattern.chanceSeed ?? 0,
     volumes: [...pattern.volumes],
     muted: [...pattern.muted],
   };
@@ -164,4 +199,34 @@ export function soundingStepAt(
 ) {
   const step = Math.floor(((time - epoch) * bpm) / 15);
   return stepTime(step, bpm, epoch, swing) > time ? step - 1 : step;
+}
+
+/** Stable per absolute musical step, so cancelling/replanning never rerolls a due note. */
+export function stepLevel(
+  pattern: Pattern,
+  voice: number,
+  absoluteStep: number,
+): number {
+  const step =
+    ((absoluteStep % patternSteps(pattern)) + patternSteps(pattern)) %
+    patternSteps(pattern);
+  if (
+    !pattern.rows[voice]?.[step] ||
+    pattern.muted[voice] ||
+    (pattern.solo !== null && pattern.solo !== voice)
+  )
+    return 0;
+  const probability = pattern.probabilities?.[voice]?.[step] ?? 1;
+  let hash =
+    (Math.trunc(absoluteStep) ^
+      Math.imul(voice + 1, 0x9e3779b1) ^
+      (pattern.chanceSeed ?? 0)) >>>
+    0;
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b) >>> 0;
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35) >>> 0;
+  hash = (hash ^ (hash >>> 16)) >>> 0;
+  if (hash / 4294967296 >= probability) return 0;
+  return (
+    (pattern.volumes[voice] ?? 0) * (pattern.velocities?.[voice]?.[step] ?? 1)
+  );
 }

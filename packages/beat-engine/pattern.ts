@@ -68,6 +68,7 @@ export interface Pattern {
   velocities?: number[][];
   probabilities?: number[][];
   chanceSeed?: number;
+  microtiming?: number[];
   genre: string;
   rows: boolean[][];
   volumes: number[];
@@ -138,6 +139,12 @@ export function validPattern(p: unknown): p is Pattern {
       (Number.isInteger(a.chanceSeed) &&
         a.chanceSeed >= 0 &&
         a.chanceSeed <= 0xffffffff)) &&
+    (a.microtiming === undefined ||
+      (Array.isArray(a.microtiming) &&
+        a.microtiming.length === 16 &&
+        a.microtiming.every(
+          (n) => Number.isFinite(n) && n >= 0 && n <= 0.05,
+        ))) &&
     Array.isArray(a.volumes) &&
     a.volumes.length === 16 &&
     a.volumes.every((x) => Number.isFinite(x) && x >= 0 && x <= 1) &&
@@ -174,6 +181,7 @@ export function normalizePattern(pattern: Pattern): Pattern {
       ),
     ),
     chanceSeed: pattern.chanceSeed ?? 0,
+    microtiming: [...(pattern.microtiming ?? Array(16).fill(0))],
     volumes: [...pattern.volumes],
     muted: [...pattern.muted],
   };
@@ -229,4 +237,18 @@ export function stepLevel(
   return (
     (pattern.volumes[voice] ?? 0) * (pattern.velocities?.[voice]?.[step] ?? 1)
   );
+}
+
+export function quantizedStep(
+  time: number,
+  bpm: number,
+  epoch: number,
+  swing = 0,
+) {
+  const next = nextStepAt(time, bpm, epoch, swing),
+    previous = next - 1;
+  return time - stepTime(previous, bpm, epoch, swing) <
+    stepTime(next, bpm, epoch, swing) - time
+    ? previous
+    : next;
 }

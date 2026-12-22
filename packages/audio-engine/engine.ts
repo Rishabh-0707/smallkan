@@ -15,6 +15,7 @@ import {
   normalizePattern,
   patternSteps,
   stepLevel,
+  quantizedStep,
   stepTime,
   nextStepAt,
   soundingStepAt,
@@ -412,6 +413,8 @@ export class WebAudioEngine implements AudioEngine {
   pattern: Pattern = generate("House");
   samples: AudioBuffer[] = [];
   sequence = false;
+  padRecording = false;
+  private monitored = new Map<string, number>();
   metronome = false;
   nextStep = 0;
   nextTime = 0;
@@ -420,6 +423,11 @@ export class WebAudioEngine implements AudioEngine {
   private sequenceNodes = new Set<AudioBufferSourceNode>();
   private metronomeNodes = new Set<AudioBufferSourceNode>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
+  private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
+  private noteTags = new WeakMap<
+    AudioBufferSourceNode,
+    { voice: number; step: number }
+  >();
   private clicks: AudioBuffer[] = [];
   private tickTimes = new Map<number, number>();
   private consumedStep = -Infinity;
@@ -754,6 +762,13 @@ export class WebAudioEngine implements AudioEngine {
     this.scheduled.add(src);
     group?.add(src);
     this.startTimes.set(src, when);
+    if (group === this.sequenceNodes) {
+      this.nominalTimes.set(src, this.nextTime);
+      this.noteTags.set(src, {
+        voice: this.samples.indexOf(buffer),
+        step: this.nextStep,
+      });
+    }
     src.onended = () => {
       this.scheduled.delete(src);
       group?.delete(src);
@@ -768,7 +783,45 @@ export class WebAudioEngine implements AudioEngine {
   }
   async pad(v: number) {
     if (this.ctx.state !== "running") await this.resumeAudio();
-    this.hit(v, this.ctx.currentTime, this.pattern.volumes[v] ?? 0.74);
+    if (!Number.isInteger(v) || v < 0 || v >= 16) return;
+    const now = this.ctx.currentTime;
+    this.hit(v, now, this.pattern.volumes[v] ?? 0.74);
+    if (this.padRecording && this.sequence) {
+      const absolute = quantizedStep(
+          now,
+          this.tempo,
+          this.epoch,
+          this.pattern.swing ?? 0,
+        ),
+        steps = patternSteps(this.pattern),
+        step = ((absolute % steps) + steps) % steps;
+      for (const source of this.sequenceNodes) {
+        const tag = this.noteTags.get(source);
+        if (
+          tag?.voice === v &&
+          tag.step === absolute &&
+          (this.startTimes.get(source) ?? 0) > now
+        ) {
+          source.stop();
+          this.sequenceNodes.delete(source);
+          this.scheduled.delete(source);
+        }
+      }
+      const p = normalizePattern(this.pattern);
+      p.rows[v][step] = true;
+      p.velocities![v][step] = 1;
+      p.probabilities![v][step] = 1;
+      this.monitored.set(
+        v + ":" + absolute,
+        stepTime(absolute, this.tempo, this.epoch, this.pattern.swing ?? 0),
+      );
+      this.setPattern(p);
+    }
+  }
+  setPadRecording(on: boolean) {
+    if (on && !this.sequence)
+      throw Error("Start the pattern before recording pads");
+    this.padRecording = on;
   }
   setPattern(pattern: Pattern) {
     this.pattern = normalizePattern(pattern);
@@ -781,7 +834,8 @@ export class WebAudioEngine implements AudioEngine {
     for (const source of nodes)
       if (
         !futureOnly ||
-        (this.startTimes.get(source) ?? 0) > this.ctx.currentTime
+        (this.nominalTimes.get(source) ?? this.startTimes.get(source) ?? 0) >
+          this.ctx.currentTime
       ) {
         source.stop();
         nodes.delete(source);
@@ -824,6 +878,8 @@ export class WebAudioEngine implements AudioEngine {
   }
   private pumpClock() {
     this.consumeTicks();
+    for (const [key, time] of this.monitored)
+      if (time < this.ctx.currentTime - 0.1) this.monitored.delete(key);
     while (this.nextTime < this.ctx.currentTime + 0.2) {
       if (this.nextTime < this.ctx.currentTime - 0.004)
         this.diagnostics.missedStep(
@@ -835,8 +891,13 @@ export class WebAudioEngine implements AudioEngine {
         if (this.sequence)
           this.pattern.rows.forEach((_row, v) => {
             const level = stepLevel(this.pattern, v, this.nextStep);
-            if (level > 0)
-              this.playBuffer(this.samples[v], when, level, this.sequenceNodes);
+            if (level > 0 && !this.monitored.has(v + ":" + this.nextStep))
+              this.playBuffer(
+                this.samples[v],
+                when + (this.pattern.microtiming?.[v] ?? 0),
+                level,
+                this.sequenceNodes,
+              );
           });
         if (this.metronome && this.nextStep % 4 === 0)
           this.playBuffer(
@@ -880,6 +941,8 @@ export class WebAudioEngine implements AudioEngine {
     this.stopIdleClock();
   }
   stopSequence() {
+    this.padRecording = false;
+    this.monitored.clear();
     this.sequence = false;
     this.stopNodes(this.sequenceNodes);
     this.stopIdleClock();

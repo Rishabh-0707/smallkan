@@ -2541,3 +2541,7 @@ Tempo and pattern edits refill cancelled rhythm scheduling synchronously, preser
 ## Implemented increment · step dynamics
 
 Manual per-step velocity and probability now control the shared sequencer, with backward-compatible saved data and stable seeded decisions during replanning. Hidden-bar values persist. MIDI/pressure input, recorded performance replay and per-instrument microtiming remain planned; the full product scope above is retained.
+
+## Implemented increment · quantized recording and instrument delay
+
+Live pad overdub records enabled notes on the nearest swung sixteenth of the active loop. Per-instrument 0–50 ms delay provides bounded late microtiming. Saved patterns remain compatible and transient recording is disarmed on stop/restart. Early offsets, count-in, erase recording, audio capture and input-latency compensation remain future work.

@@ -216,6 +216,35 @@ export async function exercise(page, desktop = null) {
     await page.getByLabel("Step probability", { exact: true }).inputValue(),
     "0",
   );
+  await page.getByLabel("Instrument microtiming", { exact: true }).focus();
+  await page.keyboard.press("End");
+  await page.getByRole("button", { name: "Play pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Record pads", exact: true }).click();
+  await page.getByLabel("Kick step 1", { exact: true }).focus();
+  await page.keyboard.press("1");
+  await page.getByRole("button", { name: "Stop pattern", exact: true }).click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Record pads", exact: true })
+      .getAttribute("aria-pressed"),
+    "false",
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.reload();
+  await page.getByText("Workspace ready", { exact: true }).waitFor();
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  assert.equal(
+    await page
+      .getByLabel("Instrument microtiming", { exact: true })
+      .inputValue(),
+    "50",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Record pads", exact: true })
+      .getAttribute("aria-pressed"),
+    "false",
+  );
   await preparationChecks(page);
   await smartPlaylistChecks(page, desktop);
   await queueExchangeChecks(page, desktop);

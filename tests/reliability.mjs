@@ -364,6 +364,17 @@ try {
       engine.diagnostics.reset();
       engine.setPattern({ ...engine.pattern, steps: 64, swing: 0.33 });
       await engine.metronomeToggle();
+      engine.setPattern({
+        ...engine.pattern,
+        microtiming: Array.from({ length: 16 }, (_, v) =>
+          v % 2 ? 0.03 : 0.015,
+        ),
+      });
+      engine.setPadRecording(true);
+      await engine.pad(15);
+      engine.setPadRecording(false);
+      if (!engine.pattern.rows[15].some(Boolean))
+        throw Error("Quantized recording failed before sustained playback");
       engine.setTempo(120);
       await engine.setKeyLock("A", true);
       await engine.setKeyLock("B", true);

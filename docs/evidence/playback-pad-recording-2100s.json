@@ -1,0 +1,32 @@
+{
+  "phase": "interval-complete",
+  "elapsed": 2099.8773333333334,
+  "checks": 8323,
+  "signalChecks": 8323,
+  "diagnostics": {
+    "contextInterruptions": 0,
+    "clockStalls": 1,
+    "lateSteps": 0,
+    "followDeadlines": 0,
+    "maxLatenessMs": 0,
+    "events": [
+      {
+        "kind": "clock",
+        "at": 1645416.899999857,
+        "detail": "Audio clock advanced less than half of elapsed wall time \u00b7 wall 307.9 ms, audio 80.0 ms"
+      }
+    ]
+  },
+  "keyShortBlocks": [
+    0,
+    361
+  ],
+  "keyBlocks": [
+    787400,
+    787400
+  ],
+  "requestedSeconds": 2100,
+  "status": "failed-clock-stall-assertion",
+  "condition": "macOS Chromium with caffeinate -i",
+  "scope": "Quantized pad overdub and handoff fixtures before sustained dual-deck playback, with instrument delays active during the interval"
+}

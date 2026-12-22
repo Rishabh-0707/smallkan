@@ -323,6 +323,44 @@ export function BeatLab() {
             the same chance for an already planned musical step.
           </small>
         </div>
+        <div className="collection-tools">
+          <button
+            disabled={!audio.sequence}
+            aria-pressed={audio.padRecording}
+            onClick={() => void command({ type: "padRecord" })}
+          >
+            {audio.padRecording ? "Stop pad recording" : "Record pads"}
+          </button>
+          <small>
+            Play the pattern, arm recording, then tap pads or pad keys. Hits
+            overdub to the nearest swung sixteenth and monitor immediately. Stop
+            pattern disarms recording. Save keeps the edits.
+          </small>
+          <label>
+            {voices[voice]} delay
+            <input
+              aria-label="Instrument microtiming"
+              type="range"
+              min="0"
+              max="50"
+              step="1"
+              value={Math.round((p.microtiming?.[voice] ?? 0) * 1000)}
+              onChange={(e) => {
+                const microtiming = [...(p.microtiming ?? Array(16).fill(0))];
+                microtiming[voice] = Number(e.target.value) / 1000;
+                audio.setPattern({ ...p, microtiming });
+                refresh();
+              }}
+            />
+            <output>
+              {Math.round((p.microtiming?.[voice] ?? 0) * 1000)} ms
+            </output>
+          </label>
+          <small>
+            Microtiming delays sequenced hits only. Live pads and the metronome
+            stay immediate; early offsets are unsupported.
+          </small>
+        </div>
         <div className="channel-volume">
           <b>{voices[voice]}</b>
           <Volume2 size={15} />

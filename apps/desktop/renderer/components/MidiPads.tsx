@@ -3,11 +3,11 @@ import {
   decodeMidiMapping,
   encodeMidiMapping,
   loadMidiProfiles,
-  MIDI_CROSSFADER_INDEX,
   MIDI_DECK_TARGETS,
   MIDI_MAPPING_FILE_LIMIT,
   MIDI_PROFILE_LIMIT,
   midiPadFor,
+  midiTargetUsesCC,
   normalizeMidiDeckMappings,
   sameMidiBinding,
   type MidiController,
@@ -15,6 +15,7 @@ import {
   type MidiPadBinding,
 } from "../../../../packages/beat-engine/midi-mapping";
 import { voices } from "../../../../packages/beat-engine/pattern";
+import { bounds } from "../../../../packages/audio-engine/engine";
 import { command, notify, readSaved, save } from "../studio";
 
 type NativeMidiEvent =
@@ -124,38 +125,61 @@ export function MidiPads() {
         target &&
         (!target.controller.id || target.controller.id === controller)
       ) {
-        const crossfader =
-          target.index === voices.length + MIDI_CROSSFADER_INDEX;
-        if (crossfader !== (type === "cc")) return;
-        if (!crossfader) {
-          const profile = profileFor(target.controller.id);
-          const owner = [
-            ...profile.bindings,
-            ...profile.deckBindings.slice(0, MIDI_CROSSFADER_INDEX),
-          ].findIndex((binding) => sameMidiBinding(binding, input));
-          if (owner >= 0 && owner !== target.index) {
-            notify("That MIDI note already has an assignment in this profile");
-            return;
-          }
+        const cc = type === "cc";
+        if (midiTargetUsesCC(target.index - voices.length) !== cc) return;
+        const profile = profileFor(target.controller.id);
+        const owner = [...profile.bindings, ...profile.deckBindings].findIndex(
+          (binding, index) =>
+            midiTargetUsesCC(index - voices.length) === cc &&
+            sameMidiBinding(binding, input),
+        );
+        if (owner >= 0 && owner !== target.index) {
+          notify("That MIDI message already has an assignment in this profile");
+          return;
         }
         updateTarget(target.controller, target.index, input);
         cancelLearn();
         return;
       }
       const profile = profileFor(controller);
-      if (type === "cc") {
-        if (sameMidiBinding(profile.deckBindings[MIDI_CROSSFADER_INDEX], input))
-          void command({ type: "cross", value: value / 127 });
+      const index = profile.deckBindings.findIndex(
+        (binding, i) =>
+          midiTargetUsesCC(i) === (type === "cc") &&
+          sameMidiBinding(binding, input),
+      );
+      const deckTarget = MIDI_DECK_TARGETS[index];
+      if (deckTarget) {
+        switch (deckTarget.type) {
+          case "cross":
+            void command({ type: "cross", value: value / 127 });
+            break;
+          case "control": {
+            const { id, control } = deckTarget;
+            const [min, max] = bounds[control];
+            const level =
+              control === "volume"
+                ? value / 127
+                : Math.round(
+                    value < 64
+                      ? (min * (64 - value)) / 64
+                      : (max * (value - 64)) / 63,
+                  );
+            void command({ type: "control", id, control, value: level });
+            break;
+          }
+          case "hot":
+            void command({
+              type: "hot",
+              id: deckTarget.id,
+              value: deckTarget.value,
+            });
+            break;
+          default:
+            void command({ type: deckTarget.type, id: deckTarget.id });
+        }
         return;
       }
-      const index = profile.deckBindings
-        .slice(0, MIDI_CROSSFADER_INDEX)
-        .findIndex((binding) => sameMidiBinding(binding, input));
-      const transport = MIDI_DECK_TARGETS[index];
-      if (transport && transport.type !== "cross") {
-        void command({ type: transport.type, id: transport.id });
-        return;
-      }
+      if (type === "cc") return;
       const pad = midiPadFor(profile.bindings, input);
       if (pad >= 0)
         void command({ type: "pad", value: pad, velocity: value / 127 });
@@ -246,7 +270,7 @@ export function MidiPads() {
   const profile = profiles.find(({ id }) => id === controller.id);
   const { bindings, deckBindings } = profile ?? profiles[0];
   const padTarget = selectedTarget < voices.length;
-  const crossfader = selectedTarget === voices.length + MIDI_CROSSFADER_INDEX;
+  const ccTarget = midiTargetUsesCC(selectedTarget - voices.length);
   const targetName = padTarget
     ? voices[selectedTarget]
     : MIDI_DECK_TARGETS[selectedTarget - voices.length].name;
@@ -348,7 +372,7 @@ export function MidiPads() {
       </label>
       <output aria-label="MIDI mapping">
         {binding
-          ? `${crossfader ? "CC" : "Note"} ${binding.note} · channel ${binding.channel + 1}`
+          ? `${ccTarget ? "CC" : "Note"} ${binding.note} · channel ${binding.channel + 1}`
           : padTarget
             ? `Default note ${36 + selectedTarget} · any channel`
             : "Unassigned"}
@@ -367,7 +391,7 @@ export function MidiPads() {
       </button>
       {learning && (
         <small role="status">
-          {crossfader
+          {ccTarget
             ? "Move a MIDI fader or knob."
             : `Play a MIDI note for ${targetName}.`}
         </small>

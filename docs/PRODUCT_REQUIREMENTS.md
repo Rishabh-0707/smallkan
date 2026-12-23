@@ -2577,3 +2577,7 @@ Incoming MIDI notes route through the sending controller’s saved pad profile. 
 ## MIDI transport and crossfader learning
 
 Per-controller MIDI profiles retain mappings for Play, Cue and Sync on both decks and for the crossfader. Transport learns Note On, and the crossfader learns an absolute 7-bit Control Change. MIDI stays active across workspace changes and routes through the same studio commands as the on-screen controls.
+
+## MIDI channel controls, hot cues and loops
+
+Each controller profile saves deck volume and three-band EQ as absolute MIDI CC bindings. Hot Cue 1–4 and loop toggle on each deck use MIDI Note On. Loop toggle uses the deck’s selected length. Existing pad, transport and crossfader assignments retain their slots.

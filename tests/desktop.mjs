@@ -99,6 +99,12 @@ async function nativeMidiPads(page) {
       ["Deck A Cue", 0x94, 85, "Note 85"],
       ["Deck B Sync", 0x94, 86, "Note 86"],
       ["Crossfader", 0xb4, 8, "CC 8"],
+      ["Deck A Volume", 0xb4, 9, "CC 9"],
+      ["Deck A Low EQ", 0xb4, 10, "CC 10"],
+      ["Deck B Mid EQ", 0xb4, 11, "CC 11"],
+      ["Deck B High EQ", 0xb4, 12, "CC 12"],
+      ["Deck A Hot Cue 3", 0x94, 87, "Note 87"],
+      ["Deck B Loop", 0x94, 88, "Note 88"],
     ]) {
       await page.getByLabel("MIDI target").selectOption({ label });
       await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
@@ -142,6 +148,33 @@ async function nativeMidiPads(page) {
     await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "0");
     source.sendMessage([0x94, 85, 100]);
     await page.getByLabel("Play Deck A", { exact: true }).waitFor();
+    await page.getByTitle("Channel volume controls").click();
+    for (const [cc, input, selector, value] of [
+      [9, 0, ".mixer .channel-volume input", "0"],
+      [9, 127, ".mixer .channel-volume input", "1"],
+      [10, 0, '[aria-label="Deck A low"]', "-24"],
+      [10, 64, '[aria-label="Deck A low"]', "0"],
+      [11, 127, '[aria-label="Deck B mid"]', "12"],
+      [12, 127, '[aria-label="Deck B high"]', "12"],
+    ]) {
+      source.sendMessage([0xb4, cc, input]);
+      await page.waitForFunction(({ selector, value }) =>
+        document.querySelector(selector)?.value === value, { selector, value });
+    }
+    const seek = page.getByLabel("Seek Deck A", { exact: true });
+    await seek.fill("12");
+    source.sendMessage([0x94, 87, 100]);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("smallkan.cues.practice-0"))?.[2] === 12);
+    await seek.fill("2");
+    source.sendMessage([0x94, 87, 100]);
+    await page.waitForFunction(() => document.querySelector('[aria-label="Seek Deck A"]').value === "12");
+    await page.getByLabel("Lengthen B loop", { exact: true }).click();
+    const loop = page.getByLabel("Toggle loop Deck B", { exact: true });
+    await loop.filter({ hasText: "8" }).waitFor();
+    source.sendMessage([0x94, 88, 100]);
+    await loop.and(page.locator(".loop-on")).waitFor();
+    source.sendMessage([0x94, 88, 100]);
+    await loop.and(page.locator(".loop-on")).waitFor({ state: "detached" });
     source.closePort();
     await status.filter({ hasText: new RegExp(`^${initialCount} MIDI inputs`) }).waitFor();
     await page.getByRole("button", { name: "Disable MIDI pads" }).click();

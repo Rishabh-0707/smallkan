@@ -208,3 +208,7 @@ The browser regression uses two MIDI inputs to verify separate routing and porta
 ## MIDI transport and crossfader learning
 
 The browser workflow learns a crossfader CC in Beat Lab and moves the fader in Mix Studio after switching views. The macOS Electron workflow uses virtual Core MIDI to learn and save Play, Cue, Sync and crossfader assignments, reload the profile, and verify resumed deck control, tempo sync and both crossfader endpoints. Unit coverage checks migration of pad-only profiles and separation of note and CC assignments.
+
+## MIDI deck volume, EQ, hot cues and loops
+
+The virtual Core MIDI workflow learns the new deck targets and reloads the controller profile before exercising them. It verifies both volume endpoints, the low EQ minimum and center, mid and high EQ at maximum, hot cue set and recall, and toggling a selected eight-beat loop. Unit coverage verifies legacy profile slots and separate note and CC conflict detection.

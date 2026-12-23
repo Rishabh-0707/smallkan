@@ -487,8 +487,8 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 type Command =
-  | { type: "play" | "sync" | "cue" | "follow" | "keyLock"; id: DeckID }
-  | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
+  | { type: "play" | "sync" | "cue" | "follow" | "keyLock" | "loopToggle"; id: DeckID }
+  | { type: "seek" | "loop" | "loopSize" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm"; value: number }
   | { type: "pad"; value: number; velocity?: number }
@@ -497,8 +497,10 @@ type Command =
   | { type: "undoPadRecording" }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
-  if (preloadedQueue.deck) armQueue(null);
-  if ("id" in c) queueProgression.manual(c.id);
+  if (c.type !== "loopSize" || audio.channels[c.id].loop) {
+    if (preloadedQueue.deck) armQueue(null);
+    if ("id" in c) queueProgression.manual(c.id);
+  }
   try {
     if ("value" in c && !Number.isFinite(c.value))
       throw Error("Invalid control value");
@@ -537,6 +539,22 @@ export async function command(c: Command) {
         cancelFade();
         audio.channels[c.id].setLoop(c.value);
         break;
+      case "loopToggle": {
+        cancelFade();
+        const ch = audio.channels[c.id];
+        ch.setLoop(ch.loop ? 0 : ch.loopBeats);
+        break;
+      }
+      case "loopSize": {
+        if (![1, 2, 4, 8, 16, 32].includes(c.value)) return;
+        const ch = audio.channels[c.id];
+        ch.loopBeats = c.value;
+        if (ch.loop) {
+          cancelFade();
+          ch.setLoop(c.value);
+        }
+        break;
+      }
       case "hot": {
         cancelFade();
         if (!Number.isInteger(c.value) || c.value < 0 || c.value > 3) return;

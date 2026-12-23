@@ -117,6 +117,7 @@ class Channel {
   offset = 0;
   started = 0;
   loop: Region | null = null;
+  loopBeats = 4;
   cues: (number | null)[] = Array(4).fill(null);
   settings = { ...defaults };
   followBpm: number | null = null;

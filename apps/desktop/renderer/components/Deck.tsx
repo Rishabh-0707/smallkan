@@ -272,7 +272,7 @@ export function Deck({ id }: { id: DeckID }) {
     tracks = useStudio((s) => s.tracks);
   const ch = audio.channels[id],
     t = ch.track,
-    [beats, setBeats] = useState(4),
+    beats = ch.loopBeats,
     [details, setDetails] = useState(false);
   return (
     <section
@@ -353,11 +353,9 @@ export function Deck({ id }: { id: DeckID }) {
           <button
             title="Halve loop length"
             aria-label={"Shorten " + id + " loop"}
-            onClick={() => {
-              const n = Math.max(1, beats / 2);
-              setBeats(n);
-              if (ch.loop) void command({ type: "loop", id, value: n });
-            }}
+            onClick={() =>
+              command({ type: "loopSize", id, value: Math.max(1, beats / 2) })
+            }
           >
             <Minus size={10} />
           </button>
@@ -365,9 +363,7 @@ export function Deck({ id }: { id: DeckID }) {
             className={ch.loop ? "loop-on" : ""}
             aria-label={"Toggle loop Deck " + id}
             disabled={!t?.bpm}
-            onClick={() =>
-              command({ type: "loop", id, value: ch.loop ? 0 : beats })
-            }
+            onClick={() => command({ type: "loopToggle", id })}
           >
             <Repeat2 size={13} />
             {beats}
@@ -375,11 +371,9 @@ export function Deck({ id }: { id: DeckID }) {
           <button
             title="Double loop length"
             aria-label={"Lengthen " + id + " loop"}
-            onClick={() => {
-              const n = Math.min(32, beats * 2);
-              setBeats(n);
-              if (ch.loop) void command({ type: "loop", id, value: n });
-            }}
+            onClick={() =>
+              command({ type: "loopSize", id, value: Math.min(32, beats * 2) })
+            }
           >
             <Plus size={10} />
           </button>

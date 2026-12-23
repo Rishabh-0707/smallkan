@@ -20,8 +20,27 @@ export const MIDI_DECK_TARGETS = [
   { name: "Deck B Cue", type: "cue", id: "B" },
   { name: "Deck B Sync", type: "sync", id: "B" },
   { name: "Crossfader", type: "cross" },
+  // Keep the first seven slots stable for existing controller profiles.
+  ...(["A", "B"] as const).flatMap((id) => [
+    ...(["volume", "low", "mid", "high"] as const).map((control) => ({
+      name: `Deck ${id} ${control[0].toUpperCase() + control.slice(1)}${control === "volume" ? "" : " EQ"}`,
+      type: "control" as const,
+      id,
+      control,
+    })),
+    ...[0, 1, 2, 3].map((value) => ({
+      name: `Deck ${id} Hot Cue ${value + 1}`,
+      type: "hot" as const,
+      id,
+      value,
+    })),
+    { name: `Deck ${id} Loop`, type: "loopToggle" as const, id },
+  ]),
 ] as const;
-export const MIDI_CROSSFADER_INDEX = MIDI_DECK_TARGETS.length - 1;
+export function midiTargetUsesCC(index: number) {
+  const type = MIDI_DECK_TARGETS[index]?.type;
+  return type === "cross" || type === "control";
+}
 export const MIDI_PROFILE_LIMIT = 32;
 export const MIDI_MAPPING_FILE_LIMIT = 16 * 1024;
 
@@ -113,13 +132,15 @@ export function normalizeMidiDeckMappings(
   value: unknown,
   padBindings: readonly (MidiPadBinding | null)[],
 ): (MidiPadBinding | null)[] {
-  const transport = normalizeBindings(
-    value,
-    MIDI_CROSSFADER_INDEX,
-    padBindings,
-  );
-  const crossfader = Array.isArray(value) ? value[MIDI_CROSSFADER_INDEX] : null;
-  return [...transport, ...normalizeBindings([crossfader], 1)];
+  const saved: unknown[] = Array.isArray(value) ? value : [];
+  const notes = [...padBindings];
+  const controllers: (MidiPadBinding | null)[] = [];
+  return MIDI_DECK_TARGETS.map((_target, index) => {
+    const occupied = midiTargetUsesCC(index) ? controllers : notes;
+    const [binding] = normalizeBindings([saved[index]], 1, occupied);
+    if (binding) occupied.push(binding);
+    return binding;
+  });
 }
 
 function normalizeBindings(

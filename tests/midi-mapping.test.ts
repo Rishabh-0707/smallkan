@@ -4,7 +4,7 @@ import {
   encodeMidiMapping,
   loadMidiProfiles,
   midiPadFor,
-  MIDI_CROSSFADER_INDEX,
+  MIDI_DECK_TARGETS,
   normalizeMidiPadMappings,
 } from "../packages/beat-engine/midi-mapping";
 
@@ -16,7 +16,9 @@ it("preserves legacy mappings in the Default profile", () => {
   expect(loadMidiProfiles(profiles, [{ note: 2, channel: 1 }])).toEqual(
     profiles,
   );
-  expect(profiles[0].deckBindings).toEqual(Array(7).fill(null));
+  expect(profiles[0].deckBindings).toEqual(
+    Array(MIDI_DECK_TARGETS.length).fill(null),
+  );
 });
 
 it("keeps transport notes and crossfader CC distinct in saved controller profiles", () => {
@@ -25,12 +27,13 @@ it("keeps transport notes and crossfader CC distinct in saved controller profile
   deckBindings[0] = binding;
   deckBindings[1] = { channel: 2, note: 41 };
   deckBindings[2] = deckBindings[1];
-  deckBindings[MIDI_CROSSFADER_INDEX] = binding;
+  deckBindings[6] = binding; // Legacy crossfader slot.
+  deckBindings[7] = binding; // Duplicate CC assignment for deck volume.
   const profiles = loadMidiProfiles(
     [{ id: "device", name: "Device", bindings: [binding], deckBindings }],
     null,
   );
-  expect(profiles[1].deckBindings).toEqual([
+  expect(profiles[1].deckBindings.slice(0, 8)).toEqual([
     null,
     deckBindings[1],
     null,
@@ -38,6 +41,7 @@ it("keeps transport notes and crossfader CC distinct in saved controller profile
     null,
     null,
     binding,
+    null,
   ]);
 });
 it("round-trips portable MIDI mapping files and rejects invalid or duplicate notes", () => {

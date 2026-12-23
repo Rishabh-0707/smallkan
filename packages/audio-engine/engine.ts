@@ -25,6 +25,32 @@ import { synthesize } from "../beat-engine/sampler";
 import { position, crossGains, type Region } from "./math";
 export type ChannelControl =
   "low" | "mid" | "high" | "filter" | "volume" | "rate" | "echo" | "reverb";
+export type PadRecordMode = "overdub" | "erase" | "replace";
+type PadCell = readonly [enabled: boolean, velocity: number, chance: number];
+type PadEdit = {
+  voice: number;
+  cells: { step: number; before: PadCell; after: PadCell }[];
+  replacePass?: Set<number>;
+};
+function padCell(pattern: Pattern, voice: number, step: number): PadCell {
+  return [
+    pattern.rows[voice][step],
+    pattern.velocities?.[voice][step] ?? 1,
+    pattern.probabilities?.[voice][step] ?? 1,
+  ];
+}
+function writePadCell(
+  pattern: Pattern,
+  voice: number,
+  step: number,
+  cell: PadCell,
+) {
+  [
+    pattern.rows[voice][step],
+    pattern.velocities![voice][step],
+    pattern.probabilities![voice][step],
+  ] = cell;
+}
 export const bounds: Record<ChannelControl, [number, number]> = {
   low: [-24, 12],
   mid: [-24, 12],
@@ -435,6 +461,9 @@ export class WebAudioEngine implements AudioEngine {
   samples: AudioBuffer[] = [];
   sequence = false;
   padRecording = false;
+  private padRecordMode: PadRecordMode = "overdub";
+  private replacedVoices = new Set<number>();
+  private padEdits: PadEdit[] = [];
   private recordingStartStep: number | null = null;
   private monitored = new Map<string, number>();
   metronome = false;
@@ -819,8 +848,11 @@ export class WebAudioEngine implements AudioEngine {
     if (this.ctx.state !== "running") await this.resumeAudio();
     if (!Number.isInteger(v) || v < 0 || v >= 16) return;
     const now = this.ctx.currentTime;
-    this.hit(v, now, this.pattern.volumes[v] ?? 0.74);
-    if (this.padRecording && this.sequence && this.padCountInRemaining === 0) {
+    const capturing =
+      this.padRecording && this.sequence && this.padCountInRemaining === 0;
+    const erasing = capturing && this.padRecordMode === "erase";
+    if (!erasing) this.hit(v, now, this.pattern.volumes[v] ?? 0.74);
+    if (capturing) {
       const absolute = quantizedStep(
           now,
           this.tempo,
@@ -829,28 +861,77 @@ export class WebAudioEngine implements AudioEngine {
         ),
         steps = patternSteps(this.pattern),
         step = ((absolute % steps) + steps) % steps;
-      for (const source of this.sequenceNodes) {
-        const tag = this.noteTags.get(source);
-        if (
-          tag?.voice === v &&
-          tag.step === absolute &&
-          (this.startTimes.get(source) ?? 0) > now
-        ) {
-          source.stop();
-          this.sequenceNodes.delete(source);
-          this.scheduled.delete(source);
-        }
-      }
       const p = normalizePattern(this.pattern);
-      p.rows[v][step] = true;
-      p.velocities![v][step] = 1;
-      p.probabilities![v][step] = 1;
-      this.monitored.set(
-        v + ":" + absolute,
-        stepTime(absolute, this.tempo, this.epoch, this.pattern.swing ?? 0),
-      );
+      const edit: PadEdit = { voice: v, cells: [] };
+      if (this.padRecordMode === "replace" && !this.replacedVoices.has(v)) {
+        this.replacedVoices.add(v);
+        edit.replacePass = this.replacedVoices;
+        p.rows[v].fill(false, 0, steps);
+      }
+      if (erasing) p.rows[v][step] = false;
+      else writePadCell(p, v, step, [true, 1, 1]);
+      for (let index = 0; index < steps; index++) {
+        const before = padCell(this.pattern, v, index);
+        const after = padCell(p, v, index);
+        if (before.some((value, i) => value !== after[i]))
+          edit.cells.push({ step: index, before, after });
+      }
+      if (edit.cells.length) {
+        this.padEdits.push(edit);
+        if (this.padEdits.length > 64) this.padEdits.shift();
+      }
+      this.cancelPadNotes(p, v, absolute);
+      if (!erasing)
+        this.monitored.set(
+          v + ":" + absolute,
+          stepTime(absolute, this.tempo, this.epoch, this.pattern.swing ?? 0),
+        );
       this.setPattern(p);
     }
+  }
+  private cancelPadNotes(
+    pattern: Pattern,
+    voice: number,
+    monitoredStep?: number,
+  ) {
+    const steps = patternSteps(pattern);
+    const now = this.ctx.currentTime;
+    for (const source of this.sequenceNodes) {
+      const tag = this.noteTags.get(source);
+      if (
+        tag?.voice === voice &&
+        (tag.step === monitoredStep ||
+          !pattern.rows[voice][((tag.step % steps) + steps) % steps]) &&
+        (this.startTimes.get(source) ?? 0) > now
+      ) {
+        source.stop();
+        this.sequenceNodes.delete(source);
+        this.scheduled.delete(source);
+      }
+    }
+  }
+  get canUndoPadRecording() {
+    return this.padEdits.length > 0;
+  }
+  get activePadRecordMode() {
+    return this.padRecordMode;
+  }
+  undoPadRecording() {
+    const edit = this.padEdits.pop();
+    if (!edit) return;
+    const p = normalizePattern(this.pattern);
+    for (const { step, before, after } of edit.cells) {
+      if (padCell(p, edit.voice, step).every((value, i) => value === after[i]))
+        writePadCell(p, edit.voice, step, before);
+    }
+    edit.replacePass?.delete(edit.voice);
+    this.cancelPadNotes(p, edit.voice);
+    this.setPattern(p);
+  }
+  replacePattern(pattern: Pattern) {
+    this.setPattern(pattern);
+    this.padEdits = [];
+    this.replacedVoices = new Set();
   }
   get padCountInRemaining() {
     if (this.recordingStartStep === null) return 0;
@@ -860,11 +941,17 @@ export class WebAudioEngine implements AudioEngine {
       Math.min(4, Math.ceil((this.recordingStartStep - step) / 4)),
     );
   }
-  setPadRecording(on: boolean, countIn = false) {
+  setPadRecording(
+    on: boolean,
+    countIn = false,
+    mode: PadRecordMode = "overdub",
+  ) {
     if (on && !this.sequence)
       throw Error("Start the pattern before recording pads");
     const hadCountIn = this.padCountInRemaining > 0;
     this.padRecording = on;
+    this.padRecordMode = mode;
+    this.replacedVoices = new Set();
     this.recordingStartStep = null;
     if (on && countIn) {
       const nextStep = nextStepAt(

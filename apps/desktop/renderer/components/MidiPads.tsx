@@ -8,7 +8,6 @@ import {
   MIDI_PROFILE_LIMIT,
   midiPadFor,
   midiTargetUsesCC,
-  normalizeMidiDeckMappings,
   sameMidiBinding,
   type MidiController,
   type MidiControllerProfile,
@@ -417,41 +416,40 @@ export function MidiPads() {
           if (!file) return;
           try {
             if (file.size > MIDI_MAPPING_FILE_LIMIT) throw Error();
-            const imported = decodeMidiMapping(await file.text());
-            const existing = profileFor(controller.id).deckBindings;
-            if (
-              normalizeMidiDeckMappings(existing, imported).some(
-                (item, i) => item === null && existing[i] !== null,
-              )
-            ) {
-              notify("A pad in this file conflicts with a deck mapping");
-              return;
-            }
+            const text = await file.text();
+            const imported = decodeMidiMapping(
+              text,
+              profileFor(controller.id).deckBindings,
+            );
             cancelLearn();
-            updateBindings(controller, imported);
+            updateBindings(
+              controller,
+              imported.bindings,
+              imported.deckBindings,
+            );
           } catch {
-            notify("Invalid Smallkan MIDI mapping file");
+            notify("Invalid or conflicting Smallkan MIDI mapping file");
           }
         }}
       />
       <button onClick={() => importField.current?.click()}>
-        Import MIDI pad mapping
+        Import MIDI profile
       </button>
       <button
         onClick={() => {
           const url = URL.createObjectURL(
-            new Blob([encodeMidiMapping(bindings)], {
+            new Blob([encodeMidiMapping({ bindings, deckBindings })], {
               type: "application/json",
             }),
           );
           const link = document.createElement("a");
           link.href = url;
-          link.download = "smallkan-midi-pads.json";
+          link.download = "smallkan-midi-profile.json";
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }}
       >
-        Export MIDI pad mapping
+        Export MIDI profile
       </button>
     </div>
   );

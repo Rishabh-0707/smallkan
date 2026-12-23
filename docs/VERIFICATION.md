@@ -212,3 +212,7 @@ The browser workflow learns a crossfader CC in Beat Lab and moves the fader in M
 ## MIDI deck volume, EQ, hot cues and loops
 
 The virtual Core MIDI workflow learns the new deck targets and reloads the controller profile before exercising them. It verifies both volume endpoints, the low EQ minimum and center, mid and high EQ at maximum, hot cue set and recall, and toggling a selected eight-beat loop. Unit coverage verifies legacy profile slots and separate note and CC conflict detection.
+
+## Complete MIDI profile exchange
+
+The browser workflow transfers pads and crossfader MIDI assignments between two inputs, then imports a version 1 pad file and verifies the destination crossfader still responds. The macOS Electron workflow exports a complete profile using virtual Core MIDI, removes the saved profile, imports it, and verifies the restored pad, transport, volume, EQ, hot cue and loop mappings after reload. Unit tests cover replacement semantics, legacy compatibility and rejection of malformed or conflicting assignments.

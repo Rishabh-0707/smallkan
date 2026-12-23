@@ -84,9 +84,11 @@ export function loadMidiProfiles(
   return profiles;
 }
 
-export function encodeMidiMapping(bindings: MidiControllerProfile["bindings"]) {
+type MidiMappings = Pick<MidiControllerProfile, "bindings" | "deckBindings">;
+
+export function encodeMidiMapping({ bindings, deckBindings }: MidiMappings) {
   return JSON.stringify(
-    { format: "smallkan-midi-pads", version: 1, bindings },
+    { format: "smallkan-midi-profile", version: 2, bindings, deckBindings },
     null,
     2,
   );
@@ -94,13 +96,16 @@ export function encodeMidiMapping(bindings: MidiControllerProfile["bindings"]) {
 
 export function decodeMidiMapping(
   text: string,
-): MidiControllerProfile["bindings"] {
+  existingDeckBindings = normalizeMidiDeckMappings(null, []),
+): MidiMappings {
   if (text.length > MIDI_MAPPING_FILE_LIMIT)
     throw Error("MIDI mapping file is too large");
   const data = JSON.parse(text);
+  const legacy = data?.format === "smallkan-midi-pads" && data.version === 1;
+  const complete =
+    data?.format === "smallkan-midi-profile" && data.version === 2;
   if (
-    data?.format !== "smallkan-midi-pads" ||
-    data.version !== 1 ||
+    (!legacy && !complete) ||
     !Array.isArray(data.bindings) ||
     data.bindings.length !== voices.length
   )
@@ -112,7 +117,15 @@ export function decodeMidiMapping(
     )
   )
     throw Error("Invalid or duplicate MIDI binding");
-  return bindings;
+  const controls = legacy ? existingDeckBindings : data.deckBindings;
+  if (!Array.isArray(controls) || controls.length !== MIDI_DECK_TARGETS.length)
+    throw Error("Invalid Smallkan deck and mixer mappings");
+  const deckBindings = normalizeMidiDeckMappings(controls, bindings);
+  if (
+    deckBindings.some((binding, i) => binding === null && controls[i] !== null)
+  )
+    throw Error("Invalid, duplicate or conflicting MIDI binding");
+  return { bindings, deckBindings };
 }
 
 export function sameMidiBinding(

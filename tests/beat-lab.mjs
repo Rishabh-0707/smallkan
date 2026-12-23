@@ -175,6 +175,31 @@ try {
         );
       engine.stopSequence();
       events.length = 0;
+      engine.setPattern({ ...delayed, microtiming: [-0.05, ...Array(15).fill(0)] });
+      engine.epoch = engine.ctx.currentTime + 0.15;
+      await engine.sequenceToggle();
+      const earlyHit = events.find((e) => e.kind === "kick");
+      if (!earlyHit || Math.abs(earlyHit.time - engine.epoch + 0.05) > 0.001)
+        throw Error("Early hit was not scheduled before its grid boundary");
+      // Put the scheduler between the early hit and the nominal step without
+      // depending on when the test process receives its next JS timer.
+      Object.defineProperty(engine.ctx, "currentTime", {
+        configurable: true,
+        value: engine.epoch - 0.02,
+      });
+      try {
+        engine.setPattern(engine.pattern);
+        if (events.filter((e) => e.kind === "kick" && !e.cancelled).length !== 1)
+          throw Error("Replanning replayed a committed early hit");
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      engine.stopSequence();
+      events.length = 0;
+      await engine.pad(0, 0.25);
+      if (events[0]?.level !== engine.pattern.volumes[0] * 0.25)
+        throw Error("Pad velocity did not reach the live source gain");
+      events.length = 0;
       const dynamics = generate("House");
       dynamics.rows = dynamics.rows.map((r) => r.map(() => false));
       dynamics.rows[0][0] = true;

@@ -217,7 +217,29 @@ export async function exercise(page, desktop = null) {
     "0",
   );
   await page.getByLabel("Instrument microtiming", { exact: true }).focus();
-  await page.keyboard.press("End");
+  await page.keyboard.press("Home");
+  if (!desktop) {
+    await page.evaluate(() => {
+      const access = new EventTarget();
+      const input = {
+        id: "test-pads",
+        state: "connected",
+        onmidimessage: null,
+        close: async () => {},
+      };
+      access.inputs = new Map([[input.id, input]]);
+      Object.defineProperty(navigator, "requestMIDIAccess", {
+        configurable: true,
+        value: async ({ sysex }) => {
+          if (sysex) throw Error("The pad controller requested SysEx");
+          return access;
+        },
+      });
+      window.testMidiInput = input;
+    });
+    await page.getByRole("button", { name: "Enable MIDI pads" }).click();
+    await page.getByLabel("MIDI inputs").getByText(/1 MIDI input/).waitFor();
+  }
   await page.getByRole("button", { name: "Play pattern", exact: true }).click();
   await page.getByRole("button", { name: "Record with count-in" }).click();
   await page.getByRole("button", { name: "Cancel count-in" }).click();
@@ -231,6 +253,14 @@ export async function exercise(page, desktop = null) {
   await page.getByRole("button", { name: "Record pads", exact: true }).click();
   await page.getByLabel("Kick step 1", { exact: true }).focus();
   await page.keyboard.press("1");
+  if (!desktop) {
+    await page.evaluate(() => {
+      for (const data of [[0x99, 51, 42], [0x89, 51, 127], [0x99, 51, 0]])
+        window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
+    });
+    await page.getByRole("button", { name: "Disable MIDI pads" }).click();
+    assert.equal(await page.evaluate(() => window.testMidiInput.onmidimessage), null);
+  }
   await page.getByRole("button", { name: "Stop pattern", exact: true }).click();
   assert.equal(
     await page
@@ -239,6 +269,12 @@ export async function exercise(page, desktop = null) {
     "false",
   );
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  if (!desktop) {
+    const midiVelocities = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("smallkan.pattern")).velocities[15]
+    );
+    assert.deepEqual(midiVelocities.filter((level) => level !== 1), [42 / 127]);
+  }
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   await page.getByTitle("Beat Lab", { exact: true }).click();
@@ -246,7 +282,7 @@ export async function exercise(page, desktop = null) {
     await page
       .getByLabel("Instrument microtiming", { exact: true })
       .inputValue(),
-    "50",
+    "-50",
   );
   assert.equal(
     await page

@@ -20,13 +20,15 @@ it("restores old instrument timing at zero and validates independent delays", ()
   const p = normalizePattern(generate("House"));
   expect(p.microtiming).toEqual(Array(16).fill(0));
   p.microtiming![15] = 0.05;
+  p.microtiming![0] = -0.05;
   const restored = normalizePattern(JSON.parse(JSON.stringify(p)));
   expect(restored.microtiming![15]).toBe(0.05);
+  expect(restored.microtiming![0]).toBe(-0.05);
   restored.microtiming![15] = 0;
   expect(p.microtiming![15]).toBe(0.05);
   for (const timing of [
     [0],
-    Array(16).fill(-0.001),
+    Array(16).fill(-0.051),
     Array(16).fill(0.051),
     Array(16).fill(NaN),
   ])

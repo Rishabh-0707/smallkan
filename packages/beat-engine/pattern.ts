@@ -143,7 +143,7 @@ export function validPattern(p: unknown): p is Pattern {
       (Array.isArray(a.microtiming) &&
         a.microtiming.length === 16 &&
         a.microtiming.every(
-          (n) => Number.isFinite(n) && n >= 0 && n <= 0.05,
+          (n) => Number.isFinite(n) && n >= -0.05 && n <= 0.05,
         ))) &&
     Array.isArray(a.volumes) &&
     a.volumes.length === 16 &&

@@ -472,6 +472,7 @@ export class WebAudioEngine implements AudioEngine {
   timer: ReturnType<typeof setInterval> | undefined;
   private scheduled = new Set<AudioBufferSourceNode>();
   private sequenceNodes = new Set<AudioBufferSourceNode>();
+  private earlyNotes = new Map<string, number>();
   private metronomeNodes = new Set<AudioBufferSourceNode>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
@@ -844,14 +845,23 @@ export class WebAudioEngine implements AudioEngine {
     if (Number.isInteger(v) && this.samples[v])
       this.playBuffer(this.samples[v], when, level);
   }
-  async pad(v: number) {
+  async pad(v: number, velocity = 1) {
+    if (
+      !Number.isInteger(v) ||
+      v < 0 ||
+      v >= 16 ||
+      !Number.isFinite(velocity) ||
+      velocity <= 0 ||
+      velocity > 1
+    )
+      return;
     if (this.ctx.state !== "running") await this.resumeAudio();
-    if (!Number.isInteger(v) || v < 0 || v >= 16) return;
     const now = this.ctx.currentTime;
     const capturing =
       this.padRecording && this.sequence && this.padCountInRemaining === 0;
     const erasing = capturing && this.padRecordMode === "erase";
-    if (!erasing) this.hit(v, now, this.pattern.volumes[v] ?? 0.74);
+    if (!erasing)
+      this.hit(v, now, (this.pattern.volumes[v] ?? 0.74) * velocity);
     if (capturing) {
       const absolute = quantizedStep(
           now,
@@ -869,7 +879,7 @@ export class WebAudioEngine implements AudioEngine {
         p.rows[v].fill(false, 0, steps);
       }
       if (erasing) p.rows[v][step] = false;
-      else writePadCell(p, v, step, [true, 1, 1]);
+      else writePadCell(p, v, step, [true, velocity, 1]);
       for (let index = 0; index < steps; index++) {
         const before = padCell(this.pattern, v, index);
         const after = padCell(p, v, index);
@@ -905,6 +915,7 @@ export class WebAudioEngine implements AudioEngine {
         (this.startTimes.get(source) ?? 0) > now
       ) {
         source.stop();
+        this.earlyNotes.delete(voice + ":" + tag.step);
         this.sequenceNodes.delete(source);
         this.scheduled.delete(source);
       }
@@ -977,12 +988,16 @@ export class WebAudioEngine implements AudioEngine {
     for (const source of nodes)
       if (
         !futureOnly ||
-        (this.nominalTimes.get(source) ?? this.startTimes.get(source) ?? 0) >
-          this.ctx.currentTime
+        Math.min(
+          this.nominalTimes.get(source) ?? Infinity,
+          this.startTimes.get(source) ?? 0,
+        ) > this.ctx.currentTime
       ) {
         source.stop();
         nodes.delete(source);
         this.scheduled.delete(source);
+        const tag = this.noteTags.get(source);
+        if (tag) this.earlyNotes.delete(tag.voice + ":" + tag.step);
       }
   }
   private consumeTicks() {
@@ -1021,6 +1036,8 @@ export class WebAudioEngine implements AudioEngine {
   }
   private pumpClock() {
     this.consumeTicks();
+    for (const [key, step] of this.earlyNotes)
+      if (step <= this.consumedStep) this.earlyNotes.delete(key);
     for (const [key, time] of this.monitored)
       if (time < this.ctx.currentTime - 0.1) this.monitored.delete(key);
     while (this.nextTime < this.ctx.currentTime + 0.2) {
@@ -1034,13 +1051,23 @@ export class WebAudioEngine implements AudioEngine {
         if (this.sequence)
           this.pattern.rows.forEach((_row, v) => {
             const level = stepLevel(this.pattern, v, this.nextStep);
-            if (level > 0 && !this.monitored.has(v + ":" + this.nextStep))
+            const key = v + ":" + this.nextStep;
+            if (
+              level > 0 &&
+              !this.monitored.has(key) &&
+              !this.earlyNotes.has(key)
+            ) {
+              const offset = this.pattern.microtiming?.[v] ?? 0;
+              const start = Math.max(this.ctx.currentTime, when + offset);
               this.playBuffer(
                 this.samples[v],
-                when + (this.pattern.microtiming?.[v] ?? 0),
+                start,
                 level,
                 this.sequenceNodes,
               );
+              if (start < this.nextTime)
+                this.earlyNotes.set(key, this.nextStep);
+            }
           });
         const countInStart = (this.recordingStartStep ?? -Infinity) - 16;
         const countInClick =
@@ -1100,6 +1127,7 @@ export class WebAudioEngine implements AudioEngine {
     this.sequence = false;
     this.setPadRecording(false);
     this.monitored.clear();
+    this.earlyNotes.clear();
     this.stopNodes(this.sequenceNodes);
     this.stopIdleClock();
   }

@@ -490,7 +490,8 @@ type Command =
   | { type: "play" | "sync" | "cue" | "follow" | "keyLock"; id: DeckID }
   | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
-  | { type: "cross" | "master" | "bpm" | "pad"; value: number }
+  | { type: "cross" | "master" | "bpm"; value: number }
+  | { type: "pad"; value: number; velocity?: number }
   | { type: "sequence" | "metronome" }
   | { type: "padRecord"; countIn?: boolean; mode: PadRecordMode }
   | { type: "undoPadRecording" }
@@ -577,7 +578,9 @@ export async function command(c: Command) {
         break;
       case "pad":
         if (!Number.isInteger(c.value) || c.value < 0 || c.value > 15) return;
-        await audio.pad(c.value);
+        if (c.velocity !== undefined &&
+          (!Number.isFinite(c.velocity) || c.velocity <= 0 || c.velocity > 1)) return;
+        await audio.pad(c.value, c.velocity);
         patch({ activePad: c.value });
         clearTimeout(padTimer);
         padTimer = setTimeout(() => patch({ activePad: -1 }), 120);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import type { PadRecordMode } from "../../../../packages/audio-engine/engine";
+import { MidiPads } from "./MidiPads";
 import {
   Drum,
   Grid3X3,
@@ -58,6 +59,7 @@ export function BeatLab() {
             </h2>
             <span className="eyebrow">16 voices</span>
           </div>
+          <MidiPads />
           <div className="pads">
             {voices.map((name, i) => (
               <button
@@ -385,11 +387,11 @@ export function BeatLab() {
             edits.
           </small>
           <label>
-            {voices[voice]} delay
+            {voices[voice]} timing offset
             <input
               aria-label="Instrument microtiming"
               type="range"
-              min="0"
+              min="-50"
               max="50"
               step="1"
               value={Math.round((p.microtiming?.[voice] ?? 0) * 1000)}
@@ -405,8 +407,8 @@ export function BeatLab() {
             </output>
           </label>
           <small>
-            Microtiming delays sequenced hits only. Live pads and the metronome
-            stay immediate; early offsets are unsupported.
+            Negative offsets play sequenced hits early. Live pads and the
+            metronome stay on their own timing.
           </small>
         </div>
         <div className="channel-volume">

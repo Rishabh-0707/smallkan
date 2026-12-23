@@ -2557,3 +2557,7 @@ During active playback the engine attempts one context recovery for a sustained 
 ## Beat Lab recording count-in
 
 Beat Lab supports an optional four-beat count-in for quantized pad overdub. The shared master clock schedules the clicks alongside the playing pattern. Pad hits monitor during the count-in and write notes only after the four beats. Cancelling the count-in or stopping the pattern disarms the recording.
+
+## Beat Lab recording modes and undo
+
+Armed pad recording supports overdub, erase of the nearest quantized note, and replace of the touched instrument’s active loop on its first tap. Undo retains the last 64 recording edits in memory with original note state, velocity and probability. Pattern replacement clears the history.

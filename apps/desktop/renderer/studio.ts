@@ -14,6 +14,7 @@ import { create } from "zustand";
 import {
   WebAudioEngine,
   type ChannelControl,
+  type PadRecordMode,
 } from "../../../packages/audio-engine/engine";
 import {
   bytesFor,
@@ -491,7 +492,8 @@ type Command =
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm" | "pad"; value: number }
   | { type: "sequence" | "metronome" }
-  | { type: "padRecord"; countIn?: boolean }
+  | { type: "padRecord"; countIn?: boolean; mode: PadRecordMode }
+  | { type: "undoPadRecording" }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
   if (preloadedQueue.deck) armQueue(null);
@@ -582,7 +584,10 @@ export async function command(c: Command) {
         if (c.value === 0) note("pad");
         break;
       case "padRecord":
-        audio.setPadRecording(!audio.padRecording, c.countIn);
+        audio.setPadRecording(!audio.padRecording, c.countIn, c.mode);
+        break;
+      case "undoPadRecording":
+        audio.undoPadRecording();
         break;
       case "metronome":
         await audio.metronomeToggle();
@@ -609,7 +614,7 @@ export async function command(c: Command) {
   }
 }
 export function preset(genre: string, seed?: number) {
-  audio.setPattern({
+  audio.replacePattern({
     ...generate(genre, seed, patternSteps(audio.pattern)),
     swing: audio.pattern.swing ?? 0,
   });
@@ -649,7 +654,8 @@ export function setPattern(p: Pattern) {
 export function restorePattern() {
   const p = readSaved<Pattern | null>("pattern", null);
   if (validPattern(p)) {
-    setPattern(p);
+    audio.replacePattern(p);
+    refresh();
     notify("Saved pattern loaded");
   } else notify("Save a pattern first");
 }

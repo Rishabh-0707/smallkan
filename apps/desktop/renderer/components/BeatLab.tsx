@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import type { PadRecordMode } from "../../../../packages/audio-engine/engine";
 import {
   Drum,
   Grid3X3,
@@ -34,6 +35,7 @@ export function BeatLab() {
     [voice, setVoice] = useState(0),
     [step, setStep] = useState(-1),
     [countIn, setCountIn] = useState(0),
+    [recordMode, setRecordMode] = useState<PadRecordMode>("overdub"),
     [bar, setBar] = useState(0),
     [editStep, setEditStep] = useState(0);
   const length = patternSteps(p),
@@ -328,10 +330,26 @@ export function BeatLab() {
           </small>
         </div>
         <div className="collection-tools">
+          <label>
+            Pad recording mode
+            <select
+              value={
+                audio.padRecording ? audio.activePadRecordMode : recordMode
+              }
+              disabled={audio.padRecording}
+              onChange={(e) => setRecordMode(e.target.value as PadRecordMode)}
+            >
+              <option value="overdub">Overdub</option>
+              <option value="erase">Erase</option>
+              <option value="replace">Replace</option>
+            </select>
+          </label>
           <button
             disabled={!audio.sequence}
             aria-pressed={audio.padRecording}
-            onClick={() => void command({ type: "padRecord" })}
+            onClick={() =>
+              void command({ type: "padRecord", mode: recordMode })
+            }
           >
             {audio.padRecording
               ? countIn > 0
@@ -341,17 +359,30 @@ export function BeatLab() {
           </button>
           <button
             disabled={!audio.sequence || audio.padRecording}
-            onClick={() => void command({ type: "padRecord", countIn: true })}
+            onClick={() =>
+              void command({
+                type: "padRecord",
+                countIn: true,
+                mode: recordMode,
+              })
+            }
           >
             Record with count-in
           </button>
           {audio.padRecording && countIn > 0 && (
             <output aria-label="Recording count-in">{countIn} beats</output>
           )}
+          <button
+            disabled={!audio.canUndoPadRecording}
+            onClick={() => void command({ type: "undoPadRecording" })}
+          >
+            Undo recorded hit
+          </button>
           <small>
-            Play the pattern, arm recording, then tap pads or pad keys. Hits
-            overdub to the nearest swung sixteenth and monitor immediately. Stop
-            pattern disarms recording. Save keeps the edits.
+            Pads edit the nearest swung sixteenth. Erase removes that note
+            silently. With Replace, the first tap of each pad clears that
+            instrument in the active loop, then records the hit. Save keeps the
+            edits.
           </small>
           <label>
             {voices[voice]} delay

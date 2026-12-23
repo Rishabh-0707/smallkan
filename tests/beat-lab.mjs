@@ -113,6 +113,40 @@ try {
       engine.stopSequence();
       engine.setTempo(40);
       events.length = 0;
+      const modes = generate("House");
+      modes.rows = modes.rows.map((row) => row.map(() => false));
+      for (const step of [0, 4, 16]) modes.rows[0][step] = true;
+      modes.rows[1][0] = true;
+      modes.velocities = modes.rows.map((row) => row.map(() => 0.5));
+      modes.probabilities = modes.rows.map((row) => row.map(() => 0.75));
+      engine.replacePattern(modes);
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      await engine.sequenceToggle();
+      engine.setPadRecording(true, false, "erase");
+      await engine.pad(0);
+      if (engine.pattern.rows[0][0] || events.some((e) => e.kind === "kick" && !e.cancelled))
+        throw Error("Erase did not silence the target note");
+      engine.undoPadRecording();
+      if (!engine.pattern.rows[0][0] || engine.canUndoPadRecording)
+        throw Error("Undo did not restore the erased note");
+      engine.setPadRecording(true, false, "replace");
+      await engine.pad(0);
+      const secondTap = engine.epoch + (15 / 40);
+      while (engine.ctx.currentTime < secondTap)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      await engine.pad(0);
+      if (!engine.pattern.rows[0][0] || !engine.pattern.rows[0][1] ||
+          engine.pattern.rows[0][4] || !engine.pattern.rows[0][16] || !engine.pattern.rows[1][0])
+        throw Error("Replace did not affect just the selected voice and active loop");
+      engine.stopSequence();
+      engine.undoPadRecording();
+      if (engine.pattern.rows[0][1] || engine.pattern.rows[0][4])
+        throw Error("Undo did not remove just the last recorded hit");
+      engine.undoPadRecording();
+      if (!engine.pattern.rows[0][4] || engine.pattern.velocities[0][0] !== 0.5 ||
+          engine.pattern.probabilities[0][0] !== 0.75)
+        throw Error("Undo did not restore the replaced notes and dynamics");
+      events.length = 0;
       const delayed = generate("House");
       delayed.rows = delayed.rows.map((r) => r.map(() => false));
       delayed.rows[0][0] = true;

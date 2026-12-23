@@ -2561,3 +2561,7 @@ Beat Lab supports an optional four-beat count-in for quantized pad overdub. The 
 ## Beat Lab recording modes and undo
 
 Armed pad recording supports overdub, erase of the nearest quantized note, and replace of the touched instrument’s active loop on its first tap. Undo retains the last 64 recording edits in memory with original note state, velocity and probability. Pattern replacement clears the history.
+
+## Beat Lab signed microtiming and MIDI velocity
+
+Each instrument can move sequenced hits up to 50 ms early or late relative to the swung grid. In the browser preview, Beat Lab accepts standard MIDI Note On messages on notes 36–51 with input explicitly enabled. Direct MIDI access in Electron remains open. Note velocity scales live monitor gain and is stored per recorded hit.

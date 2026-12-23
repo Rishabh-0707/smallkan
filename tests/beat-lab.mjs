@@ -89,6 +89,30 @@ try {
       engine.stopSequence();
       if (engine.padRecording) throw Error("Recording remained armed");
       events.length = 0;
+      engine.setPattern({
+        ...recording,
+        rows: recording.rows.map((row) => row.map(() => false)),
+      });
+      engine.setTempo(240);
+      await engine.sequenceToggle();
+      engine.setPadRecording(true, true);
+      await engine.pad(0);
+      if (engine.pattern.rows[0].some(Boolean))
+        throw Error("A count-in pad hit was recorded early");
+      const limit = performance.now() + 2500;
+      while (engine.padCountInRemaining && performance.now() < limit)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      if (engine.padCountInRemaining) throw Error("Count-in did not finish");
+      await engine.pad(0);
+      if (!engine.pattern.rows[0].some(Boolean))
+        throw Error("Pad hit after the count-in was not recorded");
+      const countClicks = events.filter((e) => e.kind === "click" && !e.cancelled);
+      if (countClicks.length !== 4 ||
+          countClicks.some((e, i) => e.step !== countClicks[0].step + i * 4))
+        throw Error("Count-in did not schedule exactly four quarter-note clicks");
+      engine.stopSequence();
+      engine.setTempo(40);
+      events.length = 0;
       const delayed = generate("House");
       delayed.rows = delayed.rows.map((r) => r.map(() => false));
       delayed.rows[0][0] = true;

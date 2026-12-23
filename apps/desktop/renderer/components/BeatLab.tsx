@@ -33,12 +33,16 @@ export function BeatLab() {
     p = audio.pattern,
     [voice, setVoice] = useState(0),
     [step, setStep] = useState(-1),
+    [countIn, setCountIn] = useState(0),
     [bar, setBar] = useState(0),
     [editStep, setEditStep] = useState(0);
   const length = patternSteps(p),
     visibleBar = Math.min(bar, length / 16 - 1);
   useEffect(() => {
-    const t = setInterval(() => setStep(audio.step), 40);
+    const t = setInterval(() => {
+      setStep(audio.step);
+      setCountIn(audio.padCountInRemaining);
+    }, 40);
     return () => clearInterval(t);
   }, []);
   return (
@@ -329,8 +333,21 @@ export function BeatLab() {
             aria-pressed={audio.padRecording}
             onClick={() => void command({ type: "padRecord" })}
           >
-            {audio.padRecording ? "Stop pad recording" : "Record pads"}
+            {audio.padRecording
+              ? countIn > 0
+                ? "Cancel count-in"
+                : "Stop pad recording"
+              : "Record pads"}
           </button>
+          <button
+            disabled={!audio.sequence || audio.padRecording}
+            onClick={() => void command({ type: "padRecord", countIn: true })}
+          >
+            Record with count-in
+          </button>
+          {audio.padRecording && countIn > 0 && (
+            <output aria-label="Recording count-in">{countIn} beats</output>
+          )}
           <small>
             Play the pattern, arm recording, then tap pads or pad keys. Hits
             overdub to the nearest swung sixteenth and monitor immediately. Stop

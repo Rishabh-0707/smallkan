@@ -219,6 +219,8 @@ export async function exercise(page, desktop = null) {
   await page.getByLabel("Instrument microtiming", { exact: true }).focus();
   await page.keyboard.press("End");
   await page.getByRole("button", { name: "Play pattern", exact: true }).click();
+  await page.getByRole("button", { name: "Record with count-in" }).click();
+  await page.getByRole("button", { name: "Cancel count-in" }).click();
   await page.getByRole("button", { name: "Record pads", exact: true }).click();
   await page.getByLabel("Kick step 1", { exact: true }).focus();
   await page.keyboard.press("1");

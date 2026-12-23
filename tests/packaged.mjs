@@ -22,6 +22,14 @@ try {
   await access(join(resources, "app.asar.unpacked", "dist", "practice", "0.wav"));
   const page = await desktop.firstWindow();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
+  if (process.platform === "darwin" || process.platform === "win32") {
+    const inputs = await page.evaluate(async () => {
+      const count = await window.nativeMidiPads.start();
+      await window.nativeMidiPads.stop();
+      return count;
+    });
+    assert(Number.isInteger(inputs));
+  }
   await page.getByLabel("Play Deck A", { exact: true }).click();
   await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
   console.log("PASS · packaged desktop starts and plays its bundled practice track");

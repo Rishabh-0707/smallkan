@@ -34,4 +34,4 @@ The avoidable live-edit replan gap is corrected and one full thirty-minute softw
 
 Beat Lab now includes manual per-step velocity and probability. Remaining production work includes per-instrument microtiming, MIDI/pressure input, quantized pad recording, banks and song arrangement.
 
-Quantized note overdub and per-instrument late delays now work in Beat Lab. Optional four-beat count-in now supports quantized overdub. Erase, per-instrument replace, and recording undo are implemented. Signed microtiming and fixed-note Web MIDI input with velocity-sensitive pad recording are implemented. Custom mappings, pressure input and device input-latency calibration remain production milestones.
+Quantized note overdub and per-instrument late delays now work in Beat Lab. Optional four-beat count-in now supports quantized overdub. Erase, per-instrument replace, and recording undo are implemented. Signed microtiming and fixed-note native Electron and Web MIDI input with velocity-sensitive pad recording are implemented. Custom mappings, pressure input and device input-latency calibration remain production milestones.

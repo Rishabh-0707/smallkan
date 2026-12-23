@@ -15,3 +15,12 @@ contextBridge.exposeInMainWorld("localMusic", {
   cancelAnalysis: call("cancelAnalysis"),
   exportRecording: call("exportRecording"),
 });
+contextBridge.exposeInMainWorld("nativeMidiPads", {
+  start: () => ipcRenderer.invoke("library:startMidiPads"),
+  stop: () => ipcRenderer.invoke("library:stopMidiPads"),
+  subscribe(callback) {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on("midi:input", listener);
+    return () => ipcRenderer.removeListener("midi:input", listener);
+  },
+});

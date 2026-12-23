@@ -196,3 +196,7 @@ A separate browser fixture froze the reported audio clock, verified automatic re
 ## Native MIDI pads
 
 The macOS Electron regression uses a virtual Core MIDI source and the native input bridge. It checks device appearance and removal, filters Note Off and zero-velocity Note On, and verifies the recorded velocity in the saved pattern. The same run confirms Chromium denies SysEx. The packaged Apple Silicon app opened the native backend and played a practice track. A physical controller listening check remains separate.
+
+## Beat Lab MIDI Learn
+
+The macOS Electron workflow learned a custom note and channel from a virtual Core MIDI source, reloaded the window, and recorded the incoming velocity via the saved mapping. Unit tests cover legacy defaults, custom mapping precedence and invalid or duplicate saved assignments. Core MIDI reported zero input ports before the virtual source was created, so physical-controller verification was unavailable.

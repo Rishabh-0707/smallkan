@@ -2565,3 +2565,7 @@ Armed pad recording supports overdub, erase of the nearest quantized note, and r
 ## Beat Lab signed microtiming and MIDI velocity
 
 Each instrument can move sequenced hits up to 50 ms early or late relative to the swung grid. Beat Lab accepts standard MIDI Note On messages on notes 36–51 with input explicitly enabled in Electron and the browser preview. Electron uses an opt-in native input listener in the main process and forwards bounded pad note events through the sandboxed bridge. Chromium permission defaults stay in place. Note velocity scales live monitor gain and is stored per recorded hit.
+
+## Beat Lab MIDI Learn
+
+Each pad supports a saved note and channel assignment in Electron and the browser preview. Learning consumes one Note On without triggering or recording a hit. The app rejects duplicate custom bindings, applies learned bindings ahead of defaults and offers a per-pad reset.

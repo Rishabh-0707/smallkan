@@ -46,7 +46,7 @@ export type View =
 export type Level = "Basic" | "Intermediate" | "Advanced";
 export type Dialog =
   "settings" | "shortcuts" | "plan" | "catalog" | "edit" | null;
-function readSaved<T>(key: string, def: T): T {
+export function readSaved<T>(key: string, def: T): T {
   try {
     return JSON.parse(localStorage.getItem("smallkan." + key) ?? "null") ?? def;
   } catch {

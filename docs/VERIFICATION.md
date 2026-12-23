@@ -204,3 +204,7 @@ The macOS Electron workflow learned a custom note and channel from a virtual Cor
 ## Beat Lab controller profiles
 
 The browser regression uses two MIDI inputs to verify separate routing and portable mapping export/import. Unit tests cover migration of the existing Default mapping, JSON round trips, and rejection of unsupported versions, duplicates and oversized files. The macOS regression learns a controller profile with virtual Core MIDI, saves a JSON export to disk, imports it again after resetting the assignment, and verifies that the saved profile routes velocity after reload.
+
+## MIDI transport and crossfader learning
+
+The browser workflow learns a crossfader CC in Beat Lab and moves the fader in Mix Studio after switching views. The macOS Electron workflow uses virtual Core MIDI to learn and save Play, Cue, Sync and crossfader assignments, reload the profile, and verify resumed deck control, tempo sync and both crossfader endpoints. Unit coverage checks migration of pad-only profiles and separation of note and CC assignments.

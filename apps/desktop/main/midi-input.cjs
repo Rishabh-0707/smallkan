@@ -1,5 +1,5 @@
 const MAX_INPUTS = 16;
-const MAX_NOTES_PER_SECOND = 256;
+const MAX_MESSAGES_PER_SECOND = 256;
 
 function createMidiInputs(send) {
   let scanner;
@@ -11,17 +11,19 @@ function createMidiInputs(send) {
   let notes = 0;
 
   function noteOn(controller, message) {
-    if (message.length !== 3 || (message[0] & 0xf0) !== 0x90) return;
-    const note = message[1];
-    const velocity = message[2];
-    if (note < 0 || note > 127 || velocity < 1 || velocity > 127) return;
+    if (message.length !== 3) return;
+    const status = message[0] & 0xf0;
+    const number = message[1];
+    const value = message[2];
+    if (number < 0 || number > 127 || value < 0 || value > 127 ||
+        (status !== 0xb0 && (status !== 0x90 || value === 0))) return;
     const now = performance.now();
     if (now - windowStart >= 1000) {
       windowStart = now;
       notes = 0;
     }
-    if (notes++ < MAX_NOTES_PER_SECOND)
-      send({ type: "note", controller, channel: message[0] & 0x0f, note, velocity });
+    if (notes++ < MAX_MESSAGES_PER_SECOND)
+      send({ type: status === 0xb0 ? "cc" : "note", controller, channel: message[0] & 0x0f, number, value });
   }
 
   function closeInputs() {

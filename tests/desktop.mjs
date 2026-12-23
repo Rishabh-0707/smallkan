@@ -72,7 +72,7 @@ async function nativeMidiPads(page) {
     source.openVirtualPort("Smallkan MIDI regression");
     await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
     await page.getByLabel("MIDI controller").selectOption({ label: "Smallkan MIDI regression" });
-    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     source.sendMessage([0x94, 73, 99]);
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
@@ -82,7 +82,7 @@ async function nativeMidiPads(page) {
         item.setSavePath(filename);
       });
     }, mappingPath);
-    await page.getByRole("button", { name: "Export MIDI mapping" }).click();
+    await page.getByRole("button", { name: "Export MIDI pad mapping" }).click();
     const exportDeadline = Date.now() + 5000;
     let exported;
     while (Date.now() < exportDeadline && !exported) {
@@ -94,11 +94,22 @@ async function nativeMidiPads(page) {
     await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();
     await page.getByLabel("MIDI mapping file").setInputFiles(mappingPath);
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
+    for (const [label, statusByte, number, message] of [
+      ["Deck A Play", 0x94, 84, "Note 84"],
+      ["Deck A Cue", 0x94, 85, "Note 85"],
+      ["Deck B Sync", 0x94, 86, "Note 86"],
+      ["Crossfader", 0xb4, 8, "CC 8"],
+    ]) {
+      await page.getByLabel("MIDI target").selectOption({ label });
+      await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
+      source.sendMessage([statusByte, number, 64]);
+      await page.getByLabel("MIDI mapping").filter({ hasText: message }).waitFor();
+    }
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await page.getByTitle("Beat Lab", { exact: true }).click();
     await page.getByLabel("MIDI controller").selectOption({ label: "Smallkan MIDI regression" });
-    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
     await page.getByRole("button", { name: "Enable MIDI pads" }).click();
     await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
@@ -115,6 +126,22 @@ async function nativeMidiPads(page) {
       JSON.parse(localStorage.getItem("smallkan.pattern")).velocities[15],
     );
     assert.equal(velocities.filter((value) => value === 58 / 127).length, 1);
+    await page.getByTitle("Mix Studio", { exact: true }).click();
+    await page.getByLabel("Load Night Transit into Deck A").click();
+    await page.getByLabel("Load Tidal Motion into Deck B").click();
+    const tempoB = page.locator("section.deck-B .deck-meta strong");
+    await tempoB.filter({ hasText: "122.0" }).waitFor();
+    source.sendMessage([0x94, 84, 100]);
+    await page.getByLabel("Pause Deck A", { exact: true }).waitFor();
+    source.sendMessage([0x94, 86, 100]);
+    await tempoB.filter({ hasText: "124.0" }).waitFor();
+    source.sendMessage([0xb4, 8, 127]);
+    await page.locator('[aria-label="Crossfader"]').filter({ visible: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "1");
+    source.sendMessage([0xb4, 8, 0]);
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "0");
+    source.sendMessage([0x94, 85, 100]);
+    await page.getByLabel("Play Deck A", { exact: true }).waitFor();
     source.closePort();
     await status.filter({ hasText: new RegExp(`^${initialCount} MIDI inputs`) }).waitFor();
     await page.getByRole("button", { name: "Disable MIDI pads" }).click();

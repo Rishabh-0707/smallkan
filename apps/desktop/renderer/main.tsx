@@ -40,6 +40,7 @@ import {
 import { Deck, Mixer } from "./components/Deck";
 import { Library, Copilot } from "./components/Library";
 import { BeatLab } from "./components/BeatLab";
+import { MidiPads } from "./components/MidiPads";
 import { Academy, FX, Modal, useKeyboard } from "./components/Tools";
 import "./style.css";
 const nav = [
@@ -351,6 +352,13 @@ function Studio() {
         ) : (
           <Academy />
         )}
+        <section
+          className="panel"
+          aria-label="MIDI controls"
+          hidden={s.view !== "Mix Studio" && s.view !== "Beat Lab"}
+        >
+          <MidiPads />
+        </section>
       </main>
       <footer>
         <span>

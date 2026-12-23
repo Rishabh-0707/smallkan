@@ -243,15 +243,28 @@ export async function exercise(page, desktop = null) {
     await page.getByRole("button", { name: "Enable MIDI pads" }).click();
     await page.getByLabel("MIDI inputs").getByText(/2 MIDI inputs/).waitFor();
     await page.getByLabel("MIDI controller").selectOption({ label: "Test pads" });
-    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     await page.evaluate(() => {
       for (const data of [[0x83, 72, 100], [0x93, 72, 0], [0x93, 72, 95]])
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    await page.getByLabel("MIDI target").selectOption({ label: "Crossfader" });
+    await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
+    await page.evaluate(() => {
+      window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 42]) });
+    });
+    await page.getByLabel("MIDI mapping").filter({ hasText: "CC 21 · channel 4" }).waitFor();
+    await page.getByTitle("Mix Studio", { exact: true }).click();
+    await page.evaluate(() => {
+      window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 127]) });
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "1");
+    await page.getByTitle("Beat Lab", { exact: true }).click();
+    await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     const downloaded = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export MIDI mapping" }).click();
+    await page.getByRole("button", { name: "Export MIDI pad mapping" }).click();
     const mappingFile = await downloaded;
     assert.equal(mappingFile.suggestedFilename(), "smallkan-midi-pads.json");
     await page.getByLabel("MIDI controller").selectOption({ label: "Other pads" });
@@ -301,7 +314,7 @@ export async function exercise(page, desktop = null) {
   await page.getByTitle("Beat Lab", { exact: true }).click();
   if (!desktop) {
     await page.getByLabel("MIDI controller").selectOption({ label: "Test pads" });
-    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
     await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();
     await page.getByLabel("MIDI mapping").filter({ hasText: "Default note 51" }).waitFor();

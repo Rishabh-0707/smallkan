@@ -2573,3 +2573,7 @@ Each pad supports a saved note and channel assignment in Electron and the browse
 ## Beat Lab controller profiles
 
 Incoming MIDI notes route through the sending controller’s saved pad profile. The legacy mapping becomes Default for unconfigured controllers. The selected profile supports validated, versioned JSON import/export without embedding a device identity.
+
+## MIDI transport and crossfader learning
+
+Per-controller MIDI profiles retain mappings for Play, Cue and Sync on both decks and for the crossfader. Transport learns Note On, and the crossfader learns an absolute 7-bit Control Change. MIDI stays active across workspace changes and routes through the same studio commands as the on-screen controls.

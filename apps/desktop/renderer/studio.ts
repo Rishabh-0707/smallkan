@@ -490,7 +490,8 @@ type Command =
   | { type: "seek" | "loop" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm" | "pad"; value: number }
-  | { type: "sequence" | "metronome" | "padRecord" }
+  | { type: "sequence" | "metronome" }
+  | { type: "padRecord"; countIn?: boolean }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
   if (preloadedQueue.deck) armQueue(null);
@@ -581,7 +582,7 @@ export async function command(c: Command) {
         if (c.value === 0) note("pad");
         break;
       case "padRecord":
-        audio.setPadRecording(!audio.padRecording);
+        audio.setPadRecording(!audio.padRecording, c.countIn);
         break;
       case "metronome":
         await audio.metronomeToggle();

@@ -435,6 +435,7 @@ export class WebAudioEngine implements AudioEngine {
   samples: AudioBuffer[] = [];
   sequence = false;
   padRecording = false;
+  private recordingStartStep: number | null = null;
   private monitored = new Map<string, number>();
   metronome = false;
   nextStep = 0;
@@ -819,7 +820,7 @@ export class WebAudioEngine implements AudioEngine {
     if (!Number.isInteger(v) || v < 0 || v >= 16) return;
     const now = this.ctx.currentTime;
     this.hit(v, now, this.pattern.volumes[v] ?? 0.74);
-    if (this.padRecording && this.sequence) {
+    if (this.padRecording && this.sequence && this.padCountInRemaining === 0) {
       const absolute = quantizedStep(
           now,
           this.tempo,
@@ -851,10 +852,32 @@ export class WebAudioEngine implements AudioEngine {
       this.setPattern(p);
     }
   }
-  setPadRecording(on: boolean) {
+  get padCountInRemaining() {
+    if (this.recordingStartStep === null) return 0;
+    const step = soundingStepAt(this.ctx.currentTime, this.tempo, this.epoch);
+    return Math.max(
+      0,
+      Math.min(4, Math.ceil((this.recordingStartStep - step) / 4)),
+    );
+  }
+  setPadRecording(on: boolean, countIn = false) {
     if (on && !this.sequence)
       throw Error("Start the pattern before recording pads");
+    const hadCountIn = this.padCountInRemaining > 0;
     this.padRecording = on;
+    this.recordingStartStep = null;
+    if (on && countIn) {
+      const nextStep = nextStepAt(
+        this.ctx.currentTime + 0.02,
+        this.tempo,
+        this.epoch,
+      );
+      this.recordingStartStep = Math.ceil(nextStep / 4) * 4 + 16;
+    }
+    if (this.timer && (hadCountIn || this.recordingStartStep !== null)) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
   }
   setPattern(pattern: Pattern) {
     this.pattern = normalizePattern(pattern);
@@ -932,9 +955,14 @@ export class WebAudioEngine implements AudioEngine {
                 this.sequenceNodes,
               );
           });
-        if (this.metronome && this.nextStep % 4 === 0)
+        const countInStart = (this.recordingStartStep ?? -Infinity) - 16;
+        const countInClick =
+          this.nextStep >= countInStart && this.nextStep < countInStart + 16;
+        if ((this.metronome || countInClick) && this.nextStep % 4 === 0)
           this.playBuffer(
-            this.clicks[this.nextStep % 16 === 0 ? 1 : 0],
+            this.clicks[
+              this.nextStep % 16 === 0 || this.nextStep === countInStart ? 1 : 0
+            ],
             when,
             0.22,
             this.metronomeNodes,
@@ -966,17 +994,25 @@ export class WebAudioEngine implements AudioEngine {
       return;
     }
     this.metronome = true;
+    if (this.timer) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
     this.startClock();
   }
   stopMetronome() {
     this.metronome = false;
     this.stopNodes(this.metronomeNodes);
+    if (this.timer && this.padCountInRemaining > 0) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
     this.stopIdleClock();
   }
   stopSequence() {
-    this.padRecording = false;
-    this.monitored.clear();
     this.sequence = false;
+    this.setPadRecording(false);
+    this.monitored.clear();
     this.stopNodes(this.sequenceNodes);
     this.stopIdleClock();
   }

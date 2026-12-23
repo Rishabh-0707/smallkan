@@ -2553,3 +2553,7 @@ The live-set reliability mode repeatedly exercises preloaded gapless handoffs an
 ## Playback recovery increment
 
 During active playback the engine attempts one context recovery for a sustained frozen clock position and retains the sources and diagnostic evidence. The live-set qualification can exercise unmuted physical output while keeping the same transition, clock and signal assertions. Bluetooth profile changes remain controlled by the operating system.
+
+## Beat Lab recording count-in
+
+Beat Lab supports an optional four-beat count-in for quantized pad overdub. The shared master clock schedules the clicks alongside the playing pattern. Pad hits monitor during the count-in and write notes only after the four beats. Cancelling the count-in or stopping the pattern disarms the recording.

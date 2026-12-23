@@ -13,6 +13,7 @@ const path = require("node:path"),
 const { DatabaseSync } = require("node:sqlite"),
   { spawn } = require("node:child_process"),
   { createHash } = require("node:crypto");
+const { createMidiInputs } = require("./midi-input.cjs");
 const root = path.resolve(__dirname, "../../.."),
   dist = path.join(root, "dist"),
   analysisDir = app.isPackaged
@@ -37,6 +38,10 @@ let win,
   media,
   active = false;
 let activeAnalysis;
+const midiInputs = createMidiInputs((event) => {
+  if (win && !win.webContents.isDestroyed())
+    win.webContents.send("midi:input", event);
+});
 const validID = (id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
 function safeTrack(t) {
   if (
@@ -376,6 +381,8 @@ app.whenReady().then(async () => {
     return net.fetch(pathToFileURL(file).href);
   });
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+  rpc("startMidiPads", () => midiInputs.start());
+  rpc("stopMidiPads", () => midiInputs.stop());
   const open = () => {
     win = new BrowserWindow({
       width: 1500,
@@ -395,15 +402,20 @@ app.whenReady().then(async () => {
     win.webContents.on(
       "did-start-navigation",
       (_event, _url, isInPlace, isMainFrame) => {
-        if (isMainFrame && !isInPlace) activeAnalysis?.child.kill("SIGKILL");
+        if (isMainFrame && !isInPlace) {
+          activeAnalysis?.child.kill("SIGKILL");
+          midiInputs.stop();
+        }
       },
     );
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     win.loadURL("smallkan://studio/");
     win.on("closed", () => {
+      midiInputs.stop();
       win = null;
     });
+    win.webContents.on("render-process-gone", () => midiInputs.stop());
   };
   open();
   app.on("activate", () => {
@@ -412,6 +424,7 @@ app.whenReady().then(async () => {
 });
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => {
+  midiInputs.stop();
   activeAnalysis?.child.kill("SIGKILL");
   db?.close();
 });

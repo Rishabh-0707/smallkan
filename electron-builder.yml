@@ -10,9 +10,10 @@ files:
   - packages/music-library/preparation-schema.mjs
   - packages/music-library/playlist-text.mjs
   - LICENSE
-  - '!node_modules/**/*'
+npmRebuild: false
 asarUnpack:
   - dist/practice/*.wav
+  - node_modules/@julusian/midi/prebuilds/**/*.node
 extraResources:
   - from: services/music-analysis
     to: music-analysis

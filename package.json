@@ -24,6 +24,7 @@
     "package": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
+    "@julusian/midi": "3.9.0",
     "@soundtouchjs/worklet-base": "2.1.1",
     "lucide-react": "0.468.0",
     "music-metadata": "^11.0.0",

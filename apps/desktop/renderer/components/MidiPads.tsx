@@ -1,10 +1,51 @@
 import { useEffect, useState } from "react";
 import { command, notify } from "../studio";
 
+type NativeMidiEvent =
+  | { type: "note"; pad: number; velocity: number }
+  | { type: "inputs"; count: number }
+  | { type: "unavailable" };
+declare global {
+  interface Window {
+    nativeMidiPads?: {
+      start(): Promise<number>;
+      stop(): Promise<void>;
+      subscribe(callback: (event: NativeMidiEvent) => void): () => void;
+    };
+  }
+}
+
 export function MidiPads() {
   const [access, setAccess] = useState<MIDIAccess | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [inputCount, setInputCount] = useState(0);
+  const [nativeEnabled, setNativeEnabled] = useState(false);
+  const native = window.nativeMidiPads;
+
+  useEffect(() => {
+    if (!native || !nativeEnabled) return;
+    let active = true;
+    const unavailable = () => {
+      if (!active) return;
+      notify("Native MIDI input is unavailable on this device");
+      setNativeEnabled(false);
+    };
+    const unsubscribe = native.subscribe((event) => {
+      if (!active) return;
+      if (event.type === "note")
+        void command({ type: "pad", value: event.pad, velocity: event.velocity / 127 });
+      else if (event.type === "inputs") setInputCount(event.count);
+      else unavailable();
+    });
+    void native.start().then((count) => {
+      if (active) setInputCount(count);
+    }, unavailable);
+    return () => {
+      active = false;
+      unsubscribe();
+      void native.stop().catch(() => {});
+    };
+  }, [native, nativeEnabled]);
 
   useEffect(() => {
     if (!access) return;
@@ -42,14 +83,17 @@ export function MidiPads() {
     };
   }, [access]);
 
-  if (window.localMusic)
-    return <small>MIDI pad input is available in the browser preview.</small>;
-
+  const enabled = native ? nativeEnabled : access !== null;
   return (
     <div className="collection-tools">
       <button
         disabled={connecting}
         onClick={async () => {
+          if (native) {
+            setInputCount(0);
+            setNativeEnabled(!nativeEnabled);
+            return;
+          }
           if (access) {
             setAccess(null);
             return;
@@ -68,9 +112,9 @@ export function MidiPads() {
           }
         }}
       >
-        {access ? "Disable MIDI pads" : "Enable MIDI pads"}
+        {enabled ? "Disable MIDI pads" : "Enable MIDI pads"}
       </button>
-      {access && (
+      {enabled && (
         <output aria-label="MIDI inputs">
           {inputCount} MIDI inputs · notes 36–51
         </output>

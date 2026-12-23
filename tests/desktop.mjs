@@ -37,6 +37,7 @@ try {
     });
   }, exportFile);
   await exercise(page, exportFile);
+  if (process.platform === "darwin") await nativeMidiPads(page);
   await playlistExportBoundaryChecks(desktop, page);
   await preparationFailureChecks(page);
   const migrated = new DatabaseSync(join(profile, "library.sqlite"));
@@ -57,6 +58,47 @@ try {
 } finally {
   await desktop?.close();
   await rm(profile, { recursive: true, force: true });
+}
+
+async function nativeMidiPads(page) {
+  const { Output } = await import("@julusian/midi");
+  const source = new Output();
+  try {
+    await page.getByTitle("Beat Lab", { exact: true }).click();
+    await page.getByRole("button", { name: "Enable MIDI pads" }).click();
+    const status = page.getByLabel("MIDI inputs");
+    await status.waitFor();
+    const initialCount = Number((await status.textContent()).trim().split(" ")[0]);
+    source.openVirtualPort("Smallkan MIDI regression");
+    await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
+    await page.getByRole("button", { name: "Play pattern", exact: true }).click();
+    await page.getByRole("button", { name: "Record pads", exact: true }).click();
+    source.sendMessage([0x99, 51, 58]);
+    source.sendMessage([0x99, 51, 0]);
+    source.sendMessage([0x89, 51, 127]);
+    await page.getByRole("button", { name: "Undo recorded hit" })
+      .and(page.locator(":enabled")).waitFor();
+    await page.getByRole("button", { name: "Stop pattern", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const velocities = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("smallkan.pattern")).velocities[15],
+    );
+    assert.equal(velocities.filter((value) => value === 58 / 127).length, 1);
+    source.closePort();
+    await status.filter({ hasText: new RegExp(`^${initialCount} MIDI inputs`) }).waitFor();
+    await page.getByRole("button", { name: "Disable MIDI pads" }).click();
+    assert.equal(await page.evaluate(async () => {
+      try {
+        await navigator.requestMIDIAccess({ sysex: true });
+        return "granted";
+      } catch (error) {
+        return error.name;
+      }
+    }), "NotAllowedError");
+    console.log("PASS · native Core MIDI connects, records velocity, and detects removal");
+  } finally {
+    source.destroy();
+  }
 }
 
 async function recoveryChecks(desktop, page) {

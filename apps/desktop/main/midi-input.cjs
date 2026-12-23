@@ -6,10 +6,11 @@ function createMidiInputs(send) {
   let timer;
   let names = null;
   let inputs = [];
+  let controllers = [];
   let windowStart = 0;
   let notes = 0;
 
-  function noteOn(_delta, message) {
+  function noteOn(controller, message) {
     if (message.length !== 3 || (message[0] & 0xf0) !== 0x90) return;
     const note = message[1];
     const velocity = message[2];
@@ -20,7 +21,7 @@ function createMidiInputs(send) {
       notes = 0;
     }
     if (notes++ < MAX_NOTES_PER_SECOND)
-      send({ type: "note", channel: message[0] & 0x0f, note, velocity });
+      send({ type: "note", controller, channel: message[0] & 0x0f, note, velocity });
   }
 
   function closeInputs() {
@@ -29,6 +30,7 @@ function createMidiInputs(send) {
       input.destroy();
     }
     inputs = [];
+    controllers = [];
   }
 
   function stop() {
@@ -49,25 +51,37 @@ function createMidiInputs(send) {
       return;
     closeInputs();
     names = current;
+    const occurrences = new Map();
     for (let index = 0; index < count; index++) {
+      const name = current[index].trim().slice(0, 128) || "MIDI input";
+      const occurrence = (occurrences.get(name) ?? 0) + 1;
+      occurrences.set(name, occurrence);
+      const controller = {
+        id: `native:${occurrence}:${name}`,
+        name: occurrence === 1 ? name : `${name} (${occurrence})`,
+      };
       const input = new Input();
       try {
         input.ignoreTypes(true, true, true);
-        input.on("message", noteOn);
+        input.on("message", (_delta, message) => noteOn(controller.id, message));
         input.openPort(index, "Smallkan pads");
         inputs.push(input);
+        controllers.push(controller);
       } catch {
         input.removeAllListeners("message");
         input.destroy();
         names = null; // The device list may have changed during enumeration.
       }
     }
-    send({ type: "inputs", count: inputs.length });
+    send({ type: "inputs", controllers });
   }
 
   return {
     start() {
-      if (scanner) return inputs.length;
+      if (scanner) {
+        send({ type: "inputs", controllers });
+        return inputs.length;
+      }
       try {
         const { Input } = require("@julusian/midi");
         scanner = new Input();

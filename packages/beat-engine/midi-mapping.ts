@@ -4,6 +4,76 @@ export interface MidiPadBinding {
   channel: number;
   note: number;
 }
+export interface MidiController {
+  id: string;
+  name: string;
+}
+export interface MidiControllerProfile extends MidiController {
+  bindings: (MidiPadBinding | null)[];
+}
+export const MIDI_PROFILE_LIMIT = 32;
+export const MIDI_MAPPING_FILE_LIMIT = 16 * 1024;
+
+export function loadMidiProfiles(
+  saved: unknown,
+  legacy: unknown,
+): MidiControllerProfile[] {
+  const profiles: MidiControllerProfile[] = [
+    { id: "", name: "Default", bindings: normalizeMidiPadMappings(legacy) },
+  ];
+  if (!Array.isArray(saved)) return profiles;
+  for (const entry of saved.slice(0, MIDI_PROFILE_LIMIT + 1)) {
+    if (
+      !entry ||
+      typeof entry.id !== "string" ||
+      entry.id.length > 320 ||
+      typeof entry.name !== "string" ||
+      !entry.name ||
+      entry.name.length > 160
+    )
+      continue;
+    const bindings = normalizeMidiPadMappings(entry.bindings);
+    if (entry.id === "") profiles[0].bindings = bindings;
+    else if (
+      profiles.length <= MIDI_PROFILE_LIMIT &&
+      !profiles.some(({ id }) => id === entry.id)
+    ) {
+      profiles.push({ id: entry.id, name: entry.name, bindings });
+    }
+  }
+  return profiles;
+}
+
+export function encodeMidiMapping(bindings: MidiControllerProfile["bindings"]) {
+  return JSON.stringify(
+    { format: "smallkan-midi-pads", version: 1, bindings },
+    null,
+    2,
+  );
+}
+
+export function decodeMidiMapping(
+  text: string,
+): MidiControllerProfile["bindings"] {
+  if (text.length > MIDI_MAPPING_FILE_LIMIT)
+    throw Error("MIDI mapping file is too large");
+  const data = JSON.parse(text);
+  if (
+    data?.format !== "smallkan-midi-pads" ||
+    data.version !== 1 ||
+    !Array.isArray(data.bindings) ||
+    data.bindings.length !== voices.length
+  )
+    throw Error("Invalid Smallkan MIDI mapping");
+  const bindings = normalizeMidiPadMappings(data.bindings);
+  if (
+    bindings.some(
+      (binding, index) => binding === null && data.bindings[index] !== null,
+    )
+  )
+    throw Error("Invalid or duplicate MIDI binding");
+  return bindings;
+}
 
 export function sameMidiBinding(
   binding: MidiPadBinding | null,

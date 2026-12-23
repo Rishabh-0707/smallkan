@@ -200,3 +200,7 @@ The macOS Electron regression uses a virtual Core MIDI source and the native inp
 ## Beat Lab MIDI Learn
 
 The macOS Electron workflow learned a custom note and channel from a virtual Core MIDI source, reloaded the window, and recorded the incoming velocity via the saved mapping. Unit tests cover legacy defaults, custom mapping precedence and invalid or duplicate saved assignments. Core MIDI reported zero input ports before the virtual source was created, so physical-controller verification was unavailable.
+
+## Beat Lab controller profiles
+
+The browser regression uses two MIDI inputs to verify separate routing and portable mapping export/import. Unit tests cover migration of the existing Default mapping, JSON round trips, and rejection of unsupported versions, duplicates and oversized files. The macOS regression learns a controller profile with virtual Core MIDI, saves a JSON export to disk, imports it again after resetting the assignment, and verifies that the saved profile routes velocity after reload.

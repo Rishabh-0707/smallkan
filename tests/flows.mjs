@@ -223,11 +223,13 @@ export async function exercise(page, desktop = null) {
       const access = new EventTarget();
       const input = {
         id: "test-pads",
+        name: "Test pads",
         state: "connected",
         onmidimessage: null,
         close: async () => {},
       };
-      access.inputs = new Map([[input.id, input]]);
+      const other = { ...input, id: "other-pads", name: "Other pads" };
+      access.inputs = new Map([[input.id, input], [other.id, other]]);
       Object.defineProperty(navigator, "requestMIDIAccess", {
         configurable: true,
         value: async ({ sysex }) => {
@@ -236,9 +238,11 @@ export async function exercise(page, desktop = null) {
         },
       });
       window.testMidiInput = input;
+      window.otherMidiInput = other;
     });
     await page.getByRole("button", { name: "Enable MIDI pads" }).click();
-    await page.getByLabel("MIDI inputs").getByText(/1 MIDI input/).waitFor();
+    await page.getByLabel("MIDI inputs").getByText(/2 MIDI inputs/).waitFor();
+    await page.getByLabel("MIDI controller").selectOption({ label: "Test pads" });
     await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     await page.evaluate(() => {
@@ -246,6 +250,15 @@ export async function exercise(page, desktop = null) {
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export MIDI mapping" }).click();
+    const mappingFile = await downloaded;
+    assert.equal(mappingFile.suggestedFilename(), "smallkan-midi-pads.json");
+    await page.getByLabel("MIDI controller").selectOption({ label: "Other pads" });
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Default note 51" }).waitFor();
+    await page.getByLabel("MIDI mapping file").setInputFiles(await mappingFile.path());
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    await page.getByRole("button", { name: "Remove controller profile" }).click();
   }
   await page.getByRole("button", { name: "Play pattern", exact: true }).click();
   await page.getByRole("button", { name: "Record with count-in" }).click();
@@ -262,6 +275,7 @@ export async function exercise(page, desktop = null) {
   await page.keyboard.press("1");
   if (!desktop) {
     await page.evaluate(() => {
+      window.otherMidiInput.onmidimessage({ data: Uint8Array.from([0x93, 72, 127]) });
       for (const data of [[0x94, 72, 127], [0x93, 72, 42], [0x83, 72, 127]])
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
@@ -286,6 +300,7 @@ export async function exercise(page, desktop = null) {
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   await page.getByTitle("Beat Lab", { exact: true }).click();
   if (!desktop) {
+    await page.getByLabel("MIDI controller").selectOption({ label: "Test pads" });
     await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
     await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();

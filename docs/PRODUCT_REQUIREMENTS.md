@@ -2569,3 +2569,7 @@ Each instrument can move sequenced hits up to 50 ms early or late relative to th
 ## Beat Lab MIDI Learn
 
 Each pad supports a saved note and channel assignment in Electron and the browser preview. Learning consumes one Note On without triggering or recording a hit. The app rejects duplicate custom bindings, applies learned bindings ahead of defaults and offers a per-pad reset.
+
+## Beat Lab controller profiles
+
+Incoming MIDI notes route through the sending controller’s saved pad profile. The legacy mapping becomes Default for unconfigured controllers. The selected profile supports validated, versioned JSON import/export without embedding a device identity.

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { _electron as electron } from "playwright";
-import { mkdtemp, mkdir, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, readFile, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -71,13 +71,33 @@ async function nativeMidiPads(page) {
     const initialCount = Number((await status.textContent()).trim().split(" ")[0]);
     source.openVirtualPort("Smallkan MIDI regression");
     await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
+    await page.getByLabel("MIDI controller").selectOption({ label: "Smallkan MIDI regression" });
     await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     source.sendMessage([0x94, 73, 99]);
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
+    const mappingPath = join(profile, "midi-mapping.json");
+    await desktop.evaluate(({ session }, filename) => {
+      session.defaultSession.once("will-download", (_event, item) => {
+        item.setSavePath(filename);
+      });
+    }, mappingPath);
+    await page.getByRole("button", { name: "Export MIDI mapping" }).click();
+    const exportDeadline = Date.now() + 5000;
+    let exported;
+    while (Date.now() < exportDeadline && !exported) {
+      exported = await readFile(mappingPath, "utf8").catch(() => null);
+      if (!exported) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert(exported, "Electron did not save the MIDI mapping download");
+    assert.deepEqual(JSON.parse(exported).bindings[15], { channel: 4, note: 73 });
+    await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();
+    await page.getByLabel("MIDI mapping file").setInputFiles(mappingPath);
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await page.getByTitle("Beat Lab", { exact: true }).click();
+    await page.getByLabel("MIDI controller").selectOption({ label: "Smallkan MIDI regression" });
     await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
     await page.getByRole("button", { name: "Enable MIDI pads" }).click();

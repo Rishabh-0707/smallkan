@@ -1,9 +1,33 @@
 import { expect, it } from "vitest";
 import {
+  decodeMidiMapping,
+  encodeMidiMapping,
+  loadMidiProfiles,
   midiPadFor,
   normalizeMidiPadMappings,
 } from "../packages/beat-engine/midi-mapping";
 
+it("preserves legacy mappings in the Default profile", () => {
+  const legacy = [{ note: 69, channel: 0 }];
+  const profiles = loadMidiProfiles(null, legacy);
+  expect(profiles[0].id).toBe("");
+  expect(profiles[0].bindings[0]).toEqual(legacy[0]);
+  expect(loadMidiProfiles(profiles, [{ note: 2, channel: 1 }])).toEqual(
+    profiles,
+  );
+});
+
+it("round-trips portable MIDI mapping files and rejects invalid or duplicate notes", () => {
+  const original = normalizeMidiPadMappings([{ note: 72, channel: 3 }]);
+  const encoded = encodeMidiMapping(original);
+  expect(decodeMidiMapping(encoded)).toEqual(original);
+  const invalid = JSON.parse(encoded);
+  invalid.bindings[1] = { ...invalid.bindings[0] };
+  expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
+  invalid.version = 2;
+  expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
+  expect(() => decodeMidiMapping(" ".repeat(16 * 1024 + 1))).toThrow();
+});
 it("keeps legacy defaults and gives learned note-channel bindings priority", () => {
   const bindings = normalizeMidiPadMappings([{ note: 51, channel: 9 }]);
   expect(midiPadFor(bindings, { note: 51, channel: 9 })).toBe(0);

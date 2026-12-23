@@ -264,13 +264,30 @@ export async function exercise(page, desktop = null) {
     await page.getByTitle("Beat Lab", { exact: true }).click();
     await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     const downloaded = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export MIDI pad mapping" }).click();
+    await page.getByRole("button", { name: "Export MIDI profile" }).click();
     const mappingFile = await downloaded;
-    assert.equal(mappingFile.suggestedFilename(), "smallkan-midi-pads.json");
+    assert.equal(mappingFile.suggestedFilename(), "smallkan-midi-profile.json");
     await page.getByLabel("MIDI controller").selectOption({ label: "Other pads" });
     await page.getByLabel("MIDI mapping").filter({ hasText: "Default note 51" }).waitFor();
     await page.getByLabel("MIDI mapping file").setInputFiles(await mappingFile.path());
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    await page.getByLabel("MIDI target").selectOption({ label: "Crossfader" });
+    await page.getByLabel("MIDI mapping").filter({ hasText: "CC 21 · channel 4" }).waitFor();
+    const legacy = Array(16).fill(null);
+    legacy[15] = { channel: 6, note: 81 };
+    await page.getByLabel("MIDI mapping file").setInputFiles({
+      name: "smallkan-midi-pads.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ format: "smallkan-midi-pads", version: 1, bindings: legacy })),
+    });
+    await page.getByLabel("MIDI target").selectOption("15");
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 81 · channel 7" }).waitFor();
+    await page.getByTitle("Mix Studio", { exact: true }).click();
+    await page.evaluate(() => {
+      window.otherMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 0]) });
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "0");
+    await page.getByTitle("Beat Lab", { exact: true }).click();
     await page.getByRole("button", { name: "Remove controller profile" }).click();
   }
   await page.getByRole("button", { name: "Play pattern", exact: true }).click();

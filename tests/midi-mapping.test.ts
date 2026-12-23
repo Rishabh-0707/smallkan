@@ -5,6 +5,7 @@ import {
   loadMidiProfiles,
   midiPadFor,
   MIDI_DECK_TARGETS,
+  normalizeMidiDeckMappings,
   normalizeMidiPadMappings,
 } from "../packages/beat-engine/midi-mapping";
 
@@ -45,15 +46,42 @@ it("keeps transport notes and crossfader CC distinct in saved controller profile
   ]);
 });
 it("round-trips portable MIDI mapping files and rejects invalid or duplicate notes", () => {
-  const original = normalizeMidiPadMappings([{ note: 72, channel: 3 }]);
+  const bindings = normalizeMidiPadMappings([{ note: 72, channel: 3 }]);
+  const deckBindings = normalizeMidiDeckMappings(null, []);
+  deckBindings[0] = { note: 84, channel: 4 };
+  deckBindings[6] = { note: 72, channel: 3 }; // Same number as a pad, in the CC namespace.
+  const original = { bindings, deckBindings };
   const encoded = encodeMidiMapping(original);
-  expect(decodeMidiMapping(encoded)).toEqual(original);
+  const previous = normalizeMidiDeckMappings(null, []);
+  previous[1] = { note: 85, channel: 4 };
+  expect(decodeMidiMapping(encoded, previous)).toEqual(original);
   const invalid = JSON.parse(encoded);
   invalid.bindings[1] = { ...invalid.bindings[0] };
   expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
-  invalid.version = 2;
+  invalid.bindings[1] = null;
+  invalid.deckBindings[0] = { ...invalid.bindings[0] };
+  expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
+  invalid.deckBindings[0] = null;
+  invalid.deckBindings[6] = { note: 128, channel: 0 };
+  expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
+  invalid.deckBindings[6] = null;
+  invalid.version = 99;
   expect(() => decodeMidiMapping(JSON.stringify(invalid))).toThrow();
   expect(() => decodeMidiMapping(" ".repeat(16 * 1024 + 1))).toThrow();
+});
+
+it("imports legacy pad files without changing controls and rejects transport conflicts", () => {
+  const bindings = normalizeMidiPadMappings([{ note: 72, channel: 3 }]);
+  const file = { format: "smallkan-midi-pads", version: 1, bindings };
+  const deckBindings = normalizeMidiDeckMappings(null, []);
+  deckBindings[0] = { note: 84, channel: 3 };
+  expect(decodeMidiMapping(JSON.stringify(file), deckBindings)).toEqual({
+    bindings,
+    deckBindings,
+  });
+  file.bindings[0] = deckBindings[0];
+  expect(() => decodeMidiMapping(JSON.stringify(file), deckBindings)).toThrow();
+  expect(deckBindings[0]).toEqual({ note: 84, channel: 3 });
 });
 it("keeps legacy defaults and gives learned note-channel bindings priority", () => {
   const bindings = normalizeMidiPadMappings([{ note: 51, channel: 9 }]);

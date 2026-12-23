@@ -2581,3 +2581,7 @@ Per-controller MIDI profiles retain mappings for Play, Cue and Sync on both deck
 ## MIDI channel controls, hot cues and loops
 
 Each controller profile saves deck volume and three-band EQ as absolute MIDI CC bindings. Hot Cue 1–4 and loop toggle on each deck use MIDI Note On. Loop toggle uses the deck’s selected length. Existing pad, transport and crossfader assignments retain their slots.
+
+## Complete MIDI profile exchange
+
+Version 2 MIDI profile files include pad, deck and mixer assignments without controller identity. Import applies to the selected controller. Legacy version 1 files replace pad assignments while preserving deck and mixer mappings. Validate all assignments before saving and reject conflicts across pad and deck notes and within CC assignments.

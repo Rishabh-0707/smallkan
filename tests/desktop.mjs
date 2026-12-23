@@ -76,24 +76,6 @@ async function nativeMidiPads(page) {
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     source.sendMessage([0x94, 73, 99]);
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
-    const mappingPath = join(profile, "midi-mapping.json");
-    await desktop.evaluate(({ session }, filename) => {
-      session.defaultSession.once("will-download", (_event, item) => {
-        item.setSavePath(filename);
-      });
-    }, mappingPath);
-    await page.getByRole("button", { name: "Export MIDI pad mapping" }).click();
-    const exportDeadline = Date.now() + 5000;
-    let exported;
-    while (Date.now() < exportDeadline && !exported) {
-      exported = await readFile(mappingPath, "utf8").catch(() => null);
-      if (!exported) await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    assert(exported, "Electron did not save the MIDI mapping download");
-    assert.deepEqual(JSON.parse(exported).bindings[15], { channel: 4, note: 73 });
-    await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();
-    await page.getByLabel("MIDI mapping file").setInputFiles(mappingPath);
-    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
     for (const [label, statusByte, number, message] of [
       ["Deck A Play", 0x94, 84, "Note 84"],
       ["Deck A Cue", 0x94, 85, "Note 85"],
@@ -111,6 +93,30 @@ async function nativeMidiPads(page) {
       source.sendMessage([statusByte, number, 64]);
       await page.getByLabel("MIDI mapping").filter({ hasText: message }).waitFor();
     }
+    const mappingPath = join(profile, "midi-mapping.json");
+    await desktop.evaluate(({ session }, filename) => {
+      session.defaultSession.once("will-download", (_event, item) => {
+        item.setSavePath(filename);
+      });
+    }, mappingPath);
+    await page.getByRole("button", { name: "Export MIDI profile" }).click();
+    const exportDeadline = Date.now() + 5000;
+    let exported;
+    while (Date.now() < exportDeadline && !exported) {
+      exported = await readFile(mappingPath, "utf8").catch(() => null);
+      if (!exported) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert(exported, "Electron did not save the MIDI mapping download");
+    assert.deepEqual(JSON.parse(exported).bindings[15], { channel: 4, note: 73 });
+    const exportedProfile = JSON.parse(exported);
+    assert.equal(exportedProfile.version, 2);
+    assert.deepEqual(exportedProfile.deckBindings[0], { channel: 4, note: 84 });
+    assert.deepEqual(exportedProfile.deckBindings[6], { channel: 4, note: 8 });
+    await page.getByRole("button", { name: "Remove controller profile" }).click();
+    await page.getByLabel("MIDI controller").selectOption({ label: "Smallkan MIDI regression" });
+    await page.getByLabel("MIDI target").selectOption("15");
+    await page.getByLabel("MIDI mapping file").setInputFiles(mappingPath);
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await page.getByTitle("Beat Lab", { exact: true }).click();

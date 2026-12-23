@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import type { PadRecordMode } from "../../../../packages/audio-engine/engine";
-import { MidiPads } from "./MidiPads";
 import {
   Drum,
   Grid3X3,
@@ -59,7 +58,6 @@ export function BeatLab() {
             </h2>
             <span className="eyebrow">16 voices</span>
           </div>
-          <MidiPads />
           <div className="pads">
             {voices.map((name, i) => (
               <button

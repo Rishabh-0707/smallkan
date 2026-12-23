@@ -3,9 +3,12 @@ import {
   decodeMidiMapping,
   encodeMidiMapping,
   loadMidiProfiles,
+  MIDI_CROSSFADER_INDEX,
+  MIDI_DECK_TARGETS,
   MIDI_MAPPING_FILE_LIMIT,
   MIDI_PROFILE_LIMIT,
   midiPadFor,
+  normalizeMidiDeckMappings,
   sameMidiBinding,
   type MidiController,
   type MidiControllerProfile,
@@ -15,7 +18,13 @@ import { voices } from "../../../../packages/beat-engine/pattern";
 import { command, notify, readSaved, save } from "../studio";
 
 type NativeMidiEvent =
-  | ({ type: "note"; controller: string; velocity: number } & MidiPadBinding)
+  | {
+      type: "note" | "cc";
+      controller: string;
+      channel: number;
+      number: number;
+      value: number;
+    }
   | { type: "inputs"; controllers: MidiController[] }
   | { type: "unavailable" };
 declare global {
@@ -41,11 +50,11 @@ export function MidiPads() {
   );
   const currentProfiles = useRef(profiles);
   const [selectedController, setSelectedController] = useState("");
-  const [selectedPad, setSelectedPad] = useState(0);
+  const [selectedTarget, setSelectedTarget] = useState(0);
   const [learning, setLearning] = useState(false);
   const learnTarget = useRef<{
     controller: MidiController;
-    pad: number;
+    index: number;
   } | null>(null);
   const importField = useRef<HTMLInputElement>(null);
   const native = window.nativeMidiPads;
@@ -62,51 +71,94 @@ export function MidiPads() {
   function updateBindings(
     controller: MidiController,
     bindings: MidiControllerProfile["bindings"],
+    deckBindings = profileFor(controller.id).deckBindings,
   ) {
     const next = [...currentProfiles.current];
     const index = next.findIndex(({ id }) => id === controller.id);
-    if (index >= 0) next[index] = { ...controller, bindings };
+    if (index >= 0) next[index] = { ...controller, bindings, deckBindings };
     else if (next.length <= MIDI_PROFILE_LIMIT)
-      next.push({ ...controller, bindings });
+      next.push({ ...controller, bindings, deckBindings });
     else return notify("Remove a controller profile before saving another");
     persistProfiles(next);
+  }
+  function profileFor(id: string) {
+    return (
+      currentProfiles.current.find((entry) => entry.id === id) ??
+      currentProfiles.current[0]
+    );
+  }
+  function updateTarget(
+    controller: MidiController,
+    index: number,
+    binding: MidiPadBinding | null,
+  ) {
+    const profile = profileFor(controller.id);
+    const bindings = [...profile.bindings];
+    const deckBindings = [...profile.deckBindings];
+    if (index < voices.length) bindings[index] = binding;
+    else deckBindings[index - voices.length] = binding;
+    updateBindings(controller, bindings, deckBindings);
   }
   function cancelLearn() {
     learnTarget.current = null;
     setLearning(false);
   }
-  const receiveNote = useEffectEvent(
-    (controller: string, channel: number, note: number, velocity: number) => {
-      if (!Number.isInteger(velocity) || velocity <= 0 || velocity > 127)
+  const receiveMidi = useEffectEvent(
+    (
+      controller: string,
+      type: "note" | "cc",
+      channel: number,
+      number: number,
+      value: number,
+    ) => {
+      if (
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > 127 ||
+        (type === "note" && value === 0)
+      )
         return;
-      const input = { channel, note };
+      const input = { channel, note: number };
       const target = learnTarget.current;
       if (
         target &&
         (!target.controller.id || target.controller.id === controller)
       ) {
-        const bindings =
-          currentProfiles.current.find(({ id }) => id === target.controller.id)
-            ?.bindings ?? currentProfiles.current[0].bindings;
-        const owner = bindings.findIndex((binding) =>
-          sameMidiBinding(binding, input),
-        );
-        if (owner >= 0 && owner !== target.pad) {
-          notify(`That MIDI note is already assigned to ${voices[owner]}`);
-          return;
+        const crossfader =
+          target.index === voices.length + MIDI_CROSSFADER_INDEX;
+        if (crossfader !== (type === "cc")) return;
+        if (!crossfader) {
+          const profile = profileFor(target.controller.id);
+          const owner = [
+            ...profile.bindings,
+            ...profile.deckBindings.slice(0, MIDI_CROSSFADER_INDEX),
+          ].findIndex((binding) => sameMidiBinding(binding, input));
+          if (owner >= 0 && owner !== target.index) {
+            notify("That MIDI note already has an assignment in this profile");
+            return;
+          }
         }
-        const next = [...bindings];
-        next[target.pad] = input;
-        updateBindings(target.controller, next);
+        updateTarget(target.controller, target.index, input);
         cancelLearn();
         return;
       }
-      const bindings =
-        currentProfiles.current.find(({ id }) => id === controller)?.bindings ??
-        currentProfiles.current[0].bindings;
-      const pad = midiPadFor(bindings, input);
+      const profile = profileFor(controller);
+      if (type === "cc") {
+        if (sameMidiBinding(profile.deckBindings[MIDI_CROSSFADER_INDEX], input))
+          void command({ type: "cross", value: value / 127 });
+        return;
+      }
+      const index = profile.deckBindings
+        .slice(0, MIDI_CROSSFADER_INDEX)
+        .findIndex((binding) => sameMidiBinding(binding, input));
+      const transport = MIDI_DECK_TARGETS[index];
+      if (transport && transport.type !== "cross") {
+        void command({ type: transport.type, id: transport.id });
+        return;
+      }
+      const pad = midiPadFor(profile.bindings, input);
       if (pad >= 0)
-        void command({ type: "pad", value: pad, velocity: velocity / 127 });
+        void command({ type: "pad", value: pad, velocity: value / 127 });
     },
   );
 
@@ -121,12 +173,13 @@ export function MidiPads() {
     };
     const unsubscribe = native.subscribe((event) => {
       if (!active) return;
-      if (event.type === "note")
-        receiveNote(
+      if (event.type === "note" || event.type === "cc")
+        receiveMidi(
           event.controller,
+          event.type,
           event.channel,
-          event.note,
-          event.velocity,
+          event.number,
+          event.value,
         );
       else if (event.type === "inputs") setControllers(event.controllers);
       else unavailable();
@@ -159,8 +212,16 @@ export function MidiPads() {
         attached.add(input);
         const { id } = describe(input);
         input.onmidimessage = ({ data }: MIDIMessageEvent) => {
-          if (!data || data.length !== 3 || (data[0] & 0xf0) !== 0x90) return;
-          if (data[1] <= 127) receiveNote(id, data[0] & 0x0f, data[1], data[2]);
+          if (!data || data.length !== 3 || data[1] > 127) return;
+          const status = data[0] & 0xf0;
+          if (status === 0x90 || status === 0xb0)
+            receiveMidi(
+              id,
+              status === 0xb0 ? "cc" : "note",
+              data[0] & 0x0f,
+              data[1],
+              data[2],
+            );
         };
       }
       setControllers([...attached].map(describe));
@@ -183,8 +244,15 @@ export function MidiPads() {
   for (const controller of controllers) choices.set(controller.id, controller);
   const controller = choices.get(selectedController) ?? profiles[0];
   const profile = profiles.find(({ id }) => id === controller.id);
-  const bindings = (profile ?? profiles[0]).bindings;
-  const binding = bindings[selectedPad];
+  const { bindings, deckBindings } = profile ?? profiles[0];
+  const padTarget = selectedTarget < voices.length;
+  const crossfader = selectedTarget === voices.length + MIDI_CROSSFADER_INDEX;
+  const targetName = padTarget
+    ? voices[selectedTarget]
+    : MIDI_DECK_TARGETS[selectedTarget - voices.length].name;
+  const binding = padTarget
+    ? bindings[selectedTarget]
+    : deckBindings[selectedTarget - voices.length];
   return (
     <div className="collection-tools">
       <button
@@ -253,33 +321,44 @@ export function MidiPads() {
         Remove controller profile
       </button>
       <label>
-        MIDI pad
+        MIDI target
         <select
-          aria-label="MIDI pad"
-          value={selectedPad}
+          aria-label="MIDI target"
+          value={selectedTarget}
           onChange={(event) => {
             cancelLearn();
-            setSelectedPad(Number(event.target.value));
+            setSelectedTarget(Number(event.target.value));
           }}
         >
-          {voices.map((name, i) => (
-            <option key={name} value={i}>
-              {name}
-            </option>
-          ))}
+          <optgroup label="Pads">
+            {voices.map((name, i) => (
+              <option key={name} value={i}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Deck and mixer">
+            {MIDI_DECK_TARGETS.map(({ name }, i) => (
+              <option key={name} value={voices.length + i}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </label>
       <output aria-label="MIDI mapping">
         {binding
-          ? `Note ${binding.note} · channel ${binding.channel + 1}`
-          : `Default note ${36 + selectedPad} · any channel`}
+          ? `${crossfader ? "CC" : "Note"} ${binding.note} · channel ${binding.channel + 1}`
+          : padTarget
+            ? `Default note ${36 + selectedTarget} · any channel`
+            : "Unassigned"}
       </output>
       <button
         disabled={!enabled}
         onClick={() => {
           if (learning) cancelLearn();
           else {
-            learnTarget.current = { controller, pad: selectedPad };
+            learnTarget.current = { controller, index: selectedTarget };
             setLearning(true);
           }
         }}
@@ -287,18 +366,20 @@ export function MidiPads() {
         {learning ? "Cancel MIDI Learn" : "MIDI Learn"}
       </button>
       {learning && (
-        <small role="status">Play a MIDI note for {voices[selectedPad]}.</small>
+        <small role="status">
+          {crossfader
+            ? "Move a MIDI fader or knob."
+            : `Play a MIDI note for ${targetName}.`}
+        </small>
       )}
       <button
         disabled={!binding}
         onClick={() => {
           cancelLearn();
-          const next = [...bindings];
-          next[selectedPad] = null;
-          updateBindings(controller, next);
+          updateTarget(controller, selectedTarget, null);
         }}
       >
-        Restore default MIDI mapping
+        {padTarget ? "Restore default MIDI mapping" : "Clear MIDI mapping"}
       </button>
       <input
         ref={importField}
@@ -313,6 +394,15 @@ export function MidiPads() {
           try {
             if (file.size > MIDI_MAPPING_FILE_LIMIT) throw Error();
             const imported = decodeMidiMapping(await file.text());
+            const existing = profileFor(controller.id).deckBindings;
+            if (
+              normalizeMidiDeckMappings(existing, imported).some(
+                (item, i) => item === null && existing[i] !== null,
+              )
+            ) {
+              notify("A pad in this file conflicts with a deck mapping");
+              return;
+            }
             cancelLearn();
             updateBindings(controller, imported);
           } catch {
@@ -321,7 +411,7 @@ export function MidiPads() {
         }}
       />
       <button onClick={() => importField.current?.click()}>
-        Import MIDI mapping
+        Import MIDI pad mapping
       </button>
       <button
         onClick={() => {
@@ -337,7 +427,7 @@ export function MidiPads() {
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }}
       >
-        Export MIDI mapping
+        Export MIDI pad mapping
       </button>
     </div>
   );

@@ -10,7 +10,18 @@ export interface MidiController {
 }
 export interface MidiControllerProfile extends MidiController {
   bindings: (MidiPadBinding | null)[];
+  deckBindings: (MidiPadBinding | null)[];
 }
+export const MIDI_DECK_TARGETS = [
+  { name: "Deck A Play", type: "play", id: "A" },
+  { name: "Deck A Cue", type: "cue", id: "A" },
+  { name: "Deck A Sync", type: "sync", id: "A" },
+  { name: "Deck B Play", type: "play", id: "B" },
+  { name: "Deck B Cue", type: "cue", id: "B" },
+  { name: "Deck B Sync", type: "sync", id: "B" },
+  { name: "Crossfader", type: "cross" },
+] as const;
+export const MIDI_CROSSFADER_INDEX = MIDI_DECK_TARGETS.length - 1;
 export const MIDI_PROFILE_LIMIT = 32;
 export const MIDI_MAPPING_FILE_LIMIT = 16 * 1024;
 
@@ -19,7 +30,12 @@ export function loadMidiProfiles(
   legacy: unknown,
 ): MidiControllerProfile[] {
   const profiles: MidiControllerProfile[] = [
-    { id: "", name: "Default", bindings: normalizeMidiPadMappings(legacy) },
+    {
+      id: "",
+      name: "Default",
+      bindings: normalizeMidiPadMappings(legacy),
+      deckBindings: normalizeMidiDeckMappings(null, []),
+    },
   ];
   if (!Array.isArray(saved)) return profiles;
   for (const entry of saved.slice(0, MIDI_PROFILE_LIMIT + 1)) {
@@ -33,12 +49,17 @@ export function loadMidiProfiles(
     )
       continue;
     const bindings = normalizeMidiPadMappings(entry.bindings);
-    if (entry.id === "") profiles[0].bindings = bindings;
+    const deckBindings = normalizeMidiDeckMappings(
+      entry.deckBindings,
+      bindings,
+    );
+    if (entry.id === "")
+      profiles[0] = { id: "", name: "Default", bindings, deckBindings };
     else if (
       profiles.length <= MIDI_PROFILE_LIMIT &&
       !profiles.some(({ id }) => id === entry.id)
     ) {
-      profiles.push({ id: entry.id, name: entry.name, bindings });
+      profiles.push({ id: entry.id, name: entry.name, bindings, deckBindings });
     }
   }
   return profiles;
@@ -85,9 +106,30 @@ export function sameMidiBinding(
 export function normalizeMidiPadMappings(
   value: unknown,
 ): (MidiPadBinding | null)[] {
+  return normalizeBindings(value, voices.length);
+}
+
+export function normalizeMidiDeckMappings(
+  value: unknown,
+  padBindings: readonly (MidiPadBinding | null)[],
+): (MidiPadBinding | null)[] {
+  const transport = normalizeBindings(
+    value,
+    MIDI_CROSSFADER_INDEX,
+    padBindings,
+  );
+  const crossfader = Array.isArray(value) ? value[MIDI_CROSSFADER_INDEX] : null;
+  return [...transport, ...normalizeBindings([crossfader], 1)];
+}
+
+function normalizeBindings(
+  value: unknown,
+  length: number,
+  occupied: readonly (MidiPadBinding | null)[] = [],
+): (MidiPadBinding | null)[] {
   const saved: unknown[] = Array.isArray(value) ? value : [];
   const bindings: (MidiPadBinding | null)[] = [];
-  for (let pad = 0; pad < voices.length; pad++) {
+  for (let pad = 0; pad < length; pad++) {
     const item = saved[pad] as Partial<MidiPadBinding> | null | undefined;
     const channel = item?.channel;
     const note = item?.note;
@@ -104,6 +146,7 @@ export function normalizeMidiPadMappings(
         : null;
     bindings.push(
       binding &&
+        !occupied.some((existing) => sameMidiBinding(existing, binding)) &&
         !bindings.some((existing) => sameMidiBinding(existing, binding))
         ? binding
         : null,

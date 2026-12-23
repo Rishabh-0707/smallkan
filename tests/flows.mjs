@@ -239,6 +239,13 @@ export async function exercise(page, desktop = null) {
     });
     await page.getByRole("button", { name: "Enable MIDI pads" }).click();
     await page.getByLabel("MIDI inputs").getByText(/1 MIDI input/).waitFor();
+    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
+    await page.evaluate(() => {
+      for (const data of [[0x83, 72, 100], [0x93, 72, 0], [0x93, 72, 95]])
+        window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
+    });
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
   }
   await page.getByRole("button", { name: "Play pattern", exact: true }).click();
   await page.getByRole("button", { name: "Record with count-in" }).click();
@@ -255,7 +262,7 @@ export async function exercise(page, desktop = null) {
   await page.keyboard.press("1");
   if (!desktop) {
     await page.evaluate(() => {
-      for (const data of [[0x99, 51, 42], [0x89, 51, 127], [0x99, 51, 0]])
+      for (const data of [[0x94, 72, 127], [0x93, 72, 42], [0x83, 72, 127]])
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByRole("button", { name: "Disable MIDI pads" }).click();
@@ -278,6 +285,12 @@ export async function exercise(page, desktop = null) {
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   await page.getByTitle("Beat Lab", { exact: true }).click();
+  if (!desktop) {
+    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Default note 51" }).waitFor();
+  }
   assert.equal(
     await page
       .getByLabel("Instrument microtiming", { exact: true })

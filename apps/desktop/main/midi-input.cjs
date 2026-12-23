@@ -11,15 +11,16 @@ function createMidiInputs(send) {
 
   function noteOn(_delta, message) {
     if (message.length !== 3 || (message[0] & 0xf0) !== 0x90) return;
-    const pad = message[1] - 36;
+    const note = message[1];
     const velocity = message[2];
-    if (pad < 0 || pad >= 16 || velocity < 1 || velocity > 127) return;
+    if (note < 0 || note > 127 || velocity < 1 || velocity > 127) return;
     const now = performance.now();
     if (now - windowStart >= 1000) {
       windowStart = now;
       notes = 0;
     }
-    if (notes++ < MAX_NOTES_PER_SECOND) send({ type: "note", pad, velocity });
+    if (notes++ < MAX_NOTES_PER_SECOND)
+      send({ type: "note", channel: message[0] & 0x0f, note, velocity });
   }
 
   function closeInputs() {

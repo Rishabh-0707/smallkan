@@ -71,11 +71,22 @@ async function nativeMidiPads(page) {
     const initialCount = Number((await status.textContent()).trim().split(" ")[0]);
     source.openVirtualPort("Smallkan MIDI regression");
     await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
+    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
+    source.sendMessage([0x94, 73, 99]);
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
+    await page.reload();
+    await page.getByText("Workspace ready", { exact: true }).waitFor();
+    await page.getByTitle("Beat Lab", { exact: true }).click();
+    await page.getByLabel("MIDI pad", { exact: true }).selectOption("15");
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 73 · channel 5" }).waitFor();
+    await page.getByRole("button", { name: "Enable MIDI pads" }).click();
+    await status.filter({ hasText: new RegExp(`^${initialCount + 1} MIDI inputs`) }).waitFor();
     await page.getByRole("button", { name: "Play pattern", exact: true }).click();
     await page.getByRole("button", { name: "Record pads", exact: true }).click();
-    source.sendMessage([0x99, 51, 58]);
-    source.sendMessage([0x99, 51, 0]);
-    source.sendMessage([0x89, 51, 127]);
+    source.sendMessage([0x94, 73, 58]);
+    source.sendMessage([0x94, 73, 0]);
+    source.sendMessage([0x84, 73, 127]);
     await page.getByRole("button", { name: "Undo recorded hit" })
       .and(page.locator(":enabled")).waitFor();
     await page.getByRole("button", { name: "Stop pattern", exact: true }).click();

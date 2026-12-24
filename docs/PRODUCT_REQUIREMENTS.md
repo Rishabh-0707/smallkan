@@ -2589,3 +2589,7 @@ Version 2 MIDI profile files include pad, deck and mixer assignments without con
 ## MIDI pickup
 
 Optional MIDI pickup gates learned absolute mixer CC until the hardware position reaches or crosses the current software value. It covers deck volume, three-band EQ, and crossfader. A change from another control requires pickup again. The preference saves locally and defaults to off.
+
+## Beat Lab MIDI recording calibration
+
+A selected MIDI controller can be calibrated with eight taps against the existing metronome. Save the bounded signed median locally per controller and subtract it from MIDI pad receipt time before recording quantization. Monitor at the actual receipt time. Mapping files exclude calibration so each controller can be calibrated on its own device.

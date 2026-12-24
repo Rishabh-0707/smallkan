@@ -216,3 +216,7 @@ The virtual Core MIDI workflow learns the new deck targets and reloads the contr
 ## Complete MIDI profile exchange
 
 The browser workflow transfers pads and crossfader MIDI assignments between two inputs, then imports a version 1 pad file and verifies the destination crossfader still responds. The macOS Electron workflow exports a complete profile using virtual Core MIDI, removes the saved profile, imports it, and verifies the restored pad, transport, volume, EQ, hot cue and loop mappings after reload. Unit tests cover replacement semantics, legacy compatibility and rejection of malformed or conflicting assignments.
+
+## MIDI recording calibration
+
+Browser coverage samples eight simulated MIDI taps against scheduled metronome times and verifies a 50 ms offset, restoration after reload, and isolation from a second controller and mapping export. The Beat Lab audio-engine regression verifies that a delayed hit is written to the corrected earlier step while the monitor source starts at receipt. Tests cover duplicate taps, signed correction and bounds. Hardware timing remains a separate listening check.

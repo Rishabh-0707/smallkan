@@ -104,6 +104,7 @@ function AutomationLane({
   const focusBar = useRef<number | "lane" | null>(null);
   const emptyPress = useRef(false);
   const pointer = useRef({ x: 0, y: 0 });
+  const activeDrag = useRef<PointDrag | null>(null);
   const [drag, setDrag] = useState<PointDrag | null>(null);
   const [preview, setPreview] = useState<ArrangementAutomationPoint | null>(
     null,
@@ -235,6 +236,7 @@ function AutomationLane({
     focusBar.current = next?.bar ?? "lane";
   }
   function clearDrag() {
+    activeDrag.current = null;
     setDrag(null);
     setPreview(null);
   }
@@ -326,32 +328,36 @@ function AutomationLane({
                 pointer.current = { x, y };
                 setNotice("");
                 onSelect(point);
-                setDrag({
+                const gesture = {
                   pointer: event.pointerId,
                   point,
                   x,
                   y,
                   left: plot.left,
-                });
+                };
+                activeDrag.current = gesture;
+                setDrag(gesture);
               }}
               onPointerMove={(event) => {
-                if (drag?.pointer !== event.pointerId) return;
+                const gesture = activeDrag.current;
+                if (gesture?.pointer !== event.pointerId) return;
                 pointer.current = { x: event.clientX, y: event.clientY };
                 const plot = lane.current?.getBoundingClientRect();
                 if (plot?.width && plot.height)
                   setPreview(
-                    positionForDrag(drag, plot, pointer.current, bars),
+                    positionForDrag(gesture, plot, pointer.current, bars),
                   );
               }}
               onPointerUp={(event) => {
-                if (drag?.pointer !== event.pointerId) return;
+                const gesture = activeDrag.current;
+                if (gesture?.pointer !== event.pointerId) return;
                 clearDrag();
                 const plot = lane.current?.getBoundingClientRect();
                 if (plot?.width && plot.height)
                   move(
                     point,
                     positionForDrag(
-                      drag,
+                      gesture,
                       plot,
                       { x: event.clientX, y: event.clientY },
                       bars,

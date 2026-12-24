@@ -104,13 +104,14 @@ export async function exercise(page, desktop = null) {
   }
   async function dragPoint(lane, name, to, heightChange = 0) {
     const marker = lane.getByRole("button", { name, exact: true });
-    await marker.scrollIntoViewIfNeeded();
+    await marker.hover();
     const from = await marker.boundingBox();
     const plot = await lane.locator(".automation-plot").boundingBox();
     assert(from && plot);
     const y = from.y + from.height / 2;
     await page.mouse.move(from.x + from.width / 2, y);
     await page.mouse.down();
+    await lane.getByRole("button", { name, exact: true, pressed: true }).waitFor();
     await page.mouse.move(plot.x + (to - 1) * plot.width / 3, y + heightChange * plot.height, { steps: 8 });
     await page.mouse.up();
   }
@@ -120,7 +121,7 @@ export async function exercise(page, desktop = null) {
   await newVolume.waitFor();
   assert(Math.abs(Number(await automationValue.inputValue()) - 0.5) <= 0.02);
   await dragPoint(volumeLane, "Volume point at bar 2", 3);
-  await volumeLane.getByRole("status").getByText("Volume already has a point at bar 3.").waitFor();
+  await volumeLane.getByText("Volume already has a point at bar 3.", { exact: true }).waitFor();
   await volumeLane.getByRole("button", { name: "Volume point at bar 2" }).waitFor();
   await newVolume.click();
   await volumeLane.getByRole("button", { name: "Delete selected volume point" }).click();

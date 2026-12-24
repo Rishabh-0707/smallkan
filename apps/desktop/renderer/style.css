@@ -1245,6 +1245,10 @@ footer b {
   --curve: var(--a);
 }
 .automation-lane-label { color: var(--curve); }
+.automation-delete {
+  font-size: 11px;
+  padding: 3px 6px;
+}
 .automation-plot {
   position: relative;
   height: 66px;
@@ -1252,6 +1256,7 @@ footer b {
   background-image: linear-gradient(90deg, var(--line) 1px, transparent 1px),
     linear-gradient(transparent calc(50% - 1px), var(--line) 50%, transparent calc(50% + 1px));
 }
+.automation-plot[aria-disabled="false"] { cursor: crosshair; }
 .automation-plot canvas {
   position: absolute;
   inset: 0;
@@ -1270,7 +1275,7 @@ footer b {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  cursor: ew-resize;
+  cursor: move;
   touch-action: none;
 }
 .automation-marker::before {

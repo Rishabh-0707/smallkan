@@ -138,14 +138,15 @@ export function ArrangementAutomation({
         disabled={disabled}
         selected={existing}
         onSelect={(point) => selectPoint(point.bar, point.control)}
-        onMove={(point, bar) => {
-          const moved = points.map((entry) =>
-            entry === point ? { ...entry, bar } : entry,
-          );
-          if (!onChange(moved.sort((a, b) => a.bar - b.bar))) return false;
-          setBar(bar);
-          setControl(point.control);
-          setValue(point.value);
+        onEdit={(previous, next) => {
+          const updated = points.filter((entry) => entry !== previous);
+          if (next) updated.push(next);
+          if (!onChange(updated.sort((a, b) => a.bar - b.bar))) return false;
+          if (next) {
+            setBar(next.bar);
+            setControl(next.control);
+            setValue(next.value);
+          }
           return true;
         }}
       />

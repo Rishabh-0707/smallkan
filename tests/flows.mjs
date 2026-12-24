@@ -95,7 +95,14 @@ export async function exercise(page, desktop = null) {
   const timeline = automation.getByRole("group", { name: "Automation timeline" });
   const volumeLane = timeline.getByRole("group", { name: "Volume automation lane" });
   const panLane = timeline.getByRole("group", { name: "Pan automation lane" });
-  async function dragPoint(lane, name, to) {
+  async function clickLane(lane, bar, fraction) {
+    const surface = lane.locator(".automation-plot");
+    await surface.scrollIntoViewIfNeeded();
+    const plot = await surface.boundingBox();
+    assert(plot);
+    await page.mouse.click(plot.x + (bar - 1) * plot.width / 3 + 2, plot.y + fraction * plot.height);
+  }
+  async function dragPoint(lane, name, to, heightChange = 0) {
     const marker = lane.getByRole("button", { name, exact: true });
     await marker.scrollIntoViewIfNeeded();
     const from = await marker.boundingBox();
@@ -104,18 +111,35 @@ export async function exercise(page, desktop = null) {
     const y = from.y + from.height / 2;
     await page.mouse.move(from.x + from.width / 2, y);
     await page.mouse.down();
-    await page.mouse.move(plot.x + (to - 1) * plot.width / 3, y, { steps: 8 });
+    await page.mouse.move(plot.x + (to - 1) * plot.width / 3, y + heightChange * plot.height, { steps: 8 });
     await page.mouse.up();
   }
-  await automation.getByLabel("Automation bar").fill("3");
-  await automation.getByLabel("Automation control").selectOption("volume");
-  await automation.getByRole("button", { name: "Add point", exact: true }).click();
+  const automationValue = automation.getByLabel("Automation value");
+  await clickLane(volumeLane, 3, 0.5);
+  const newVolume = volumeLane.getByRole("button", { name: "Volume point at bar 3", exact: true });
+  await newVolume.waitFor();
+  assert(Math.abs(Number(await automationValue.inputValue()) - 0.5) <= 0.02);
   await dragPoint(volumeLane, "Volume point at bar 2", 3);
   await volumeLane.getByRole("status").getByText("Volume already has a point at bar 3.").waitFor();
   await volumeLane.getByRole("button", { name: "Volume point at bar 2" }).waitFor();
-  await automation.getByRole("button", { name: "Remove volume at bar 3" }).click();
+  await newVolume.click();
+  await volumeLane.getByRole("button", { name: "Delete selected volume point" }).click();
+  await newVolume.waitFor({ state: "detached" });
   await dragPoint(volumeLane, "Volume point at bar 2", 1);
+  assert.equal(await automationValue.inputValue(), "0.45");
+  await dragPoint(volumeLane, "Volume point at bar 1", 1, -0.2);
+  const editedVolume = Number(await automationValue.inputValue());
+  assert(Math.abs(editedVolume - 0.65) <= 0.02);
+  await clickLane(panLane, 1, 0.5);
+  const newPan = panLane.getByRole("button", { name: "Pan point at bar 1", exact: true });
+  await newPan.waitFor();
+  assert(Math.abs(Number(await automationValue.inputValue())) <= 0.04);
+  await newPan.press("Delete");
+  await newPan.waitFor({ state: "detached" });
   await dragPoint(panLane, "Pan point at bar 2", 3);
+  await dragPoint(panLane, "Pan point at bar 3", 3, -0.15);
+  const editedPan = Number(await automationValue.inputValue());
+  assert(Math.abs(editedPan + 0.3) <= 0.04);
   const movedPan = panLane.getByRole("button", { name: "Pan point at bar 3" });
   await movedPan.press("ArrowLeft");
   await panLane.getByRole("button", { name: "Pan point at bar 2" }).press("ArrowRight");
@@ -220,8 +244,9 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   assert(await loopArrangement.isChecked());
   assert.equal(await transition.inputValue(), "linear");
-  await automation.getByRole("button", { name: "Bar 1 · Volume 45%" }).waitFor();
-  await automation.getByRole("button", { name: "Bar 3 · Pan -60%" }).waitFor();
+  const savedVolumePoint = `Bar 1 · Volume ${Math.round(editedVolume * 100)}%`;
+  await automation.getByRole("button", { name: savedVolumePoint }).waitFor();
+  await automation.getByRole("button", { name: `Bar 3 · Pan ${Math.round(editedPan * 100)}%` }).waitFor();
   await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
   await arrangement.getByText(/Loop set · Playing entry/).waitFor();
   const muteLayer = arrangement.getByRole("button", { name: "Mute track 2", exact: true });
@@ -246,7 +271,7 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   await automation.getByRole("button", { name: "Bar 3 · Pan 40%" }).waitFor();
   assert.equal(await transition.inputValue(), "step");
-  assert.equal(await automation.getByRole("button", { name: "Bar 1 · Volume 45%" }).count(), 0);
+  assert.equal(await automation.getByRole("button", { name: savedVolumePoint }).count(), 0);
   await savedArrangements.selectOption({ label: "Loop set" });
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   assert.equal(await layerVolume.inputValue(), "0.35");

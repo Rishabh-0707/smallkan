@@ -15,6 +15,8 @@ import {
   WebAudioEngine,
   maxArrangementBars,
   maxArrangementPatterns,
+  maxArrangementTracks,
+  type ArrangementTrackMix,
   type ChannelControl,
   type PadRecordMode,
   type MidiPadSource,
@@ -772,7 +774,8 @@ export function cancelNamedPatternSwitch() {
 }
 
 export type PatternArrangementEntry = { id: string; key: string; bars: number };
-export type PatternArrangementDraft = { entries: PatternArrangementEntry[]; loop: boolean };
+export type PatternArrangementTrack = ArrangementTrackMix & { entries: PatternArrangementEntry[] };
+export type PatternArrangementDraft = { tracks: PatternArrangementTrack[]; loop: boolean };
 type NamedArrangement = PatternArrangementDraft & { name: string };
 const maxSavedArrangements = 24;
 
@@ -790,10 +793,23 @@ function arrangementEntries(saved: unknown) {
   return [...entries.values()];
 }
 
+function arrangementDraft(saved: unknown): PatternArrangementDraft {
+  const record = saved as { tracks?: unknown[]; entries?: unknown; loop?: boolean } | null;
+  if (Array.isArray(record?.tracks) && record.tracks.length) {
+    return {
+      loop: record.loop === true,
+      tracks: record.tracks.slice(0, maxArrangementTracks).map((raw) => {
+        const track = raw as Partial<PatternArrangementTrack> | null;
+        return { entries: arrangementEntries(track?.entries), muted: track?.muted === true, solo: track?.solo === true };
+      }),
+    };
+  }
+  const entries = Array.isArray(saved) ? saved : record?.entries;
+  return { tracks: [{ entries: arrangementEntries(entries), muted: false, solo: false }], loop: record?.loop === true };
+}
+
 export function readPatternArrangement(): PatternArrangementDraft {
-  const saved = readSaved<Partial<PatternArrangementDraft> | unknown[]>("patternArrangement", []);
-  if (Array.isArray(saved)) return { entries: arrangementEntries(saved), loop: false };
-  return { entries: arrangementEntries(saved.entries), loop: saved.loop === true };
+  return arrangementDraft(readSaved<unknown>("patternArrangement", []));
 }
 
 export function savePatternArrangement(draft: PatternArrangementDraft) {
@@ -816,7 +832,7 @@ export function readNamedArrangements() {
       continue;
     const key = name.toLowerCase();
     if (!arrangements.has(key))
-      arrangements.set(key, { name, entries: arrangementEntries(item.entries), loop: item.loop === true });
+      arrangements.set(key, { name, ...arrangementDraft(item) });
   }
   return arrangements;
 }
@@ -845,15 +861,25 @@ export function editNamedArrangement(action: "add" | "update" | "delete", name: 
 export async function playPatternArrangement(draft: PatternArrangementDraft, name = "Arrangement") {
   try {
     const library = readPatternLibrary();
-    await audio.playArrangement(draft.entries.map(({ key, bars }) => {
-      const entry = library.get(key);
-      if (!entry) throw Error("Remove missing patterns before playing the arrangement");
-      return { ...entry, bars };
-    }), name, draft.loop);
+    const tracks = draft.tracks.map(({ entries, muted, solo }) => ({
+      muted,
+      solo,
+      entries: entries.map(({ key, bars }) => {
+        const entry = library.get(key);
+        if (!entry) throw Error("Remove missing patterns before playing the arrangement");
+        return { ...entry, bars };
+      }),
+    }));
+    await audio.playArrangementTracks(tracks, name, draft.loop);
     refresh();
   } catch (e) {
     notify(message(e));
   }
+}
+
+export function changeArrangementTrackMix(index: number, control: keyof ArrangementTrackMix, on: boolean) {
+  audio.setArrangementTrackMix(index, control, on);
+  refresh();
 }
 
 export function stopPatternArrangement() {

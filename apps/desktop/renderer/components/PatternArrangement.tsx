@@ -2,8 +2,11 @@ import { useState } from "react";
 import {
   maxArrangementBars,
   maxArrangementPatterns,
+  maxArrangementTracks,
 } from "../../../../packages/audio-engine/engine";
 import {
+  audio,
+  changeArrangementTrackMix,
   editNamedArrangement,
   patternNameLimit,
   playPatternArrangement,
@@ -30,18 +33,35 @@ export function PatternArrangement({
   const [saved, setSaved] = useState(readNamedArrangements);
   const [name, setName] = useState("");
   const [savedKey, setSavedKey] = useState("");
+  const [trackIndex, selectTrack] = useState(0);
   const selectedArrangement = saved.get(savedKey);
-  const { entries, loop } = draft;
+  const { tracks, loop } = draft;
+  const { entries } = tracks[trackIndex];
   const [selected, setSelected] = useState("");
   const playing = position !== null;
-  const missing = entries.some(({ key }) => !library.has(key));
-  const totalBars = entries.reduce((total, entry) => total + entry.bars, 0);
+  const missing = tracks.some((track) =>
+    track.entries.some(({ key }) => !library.has(key)),
+  );
+  const totalBars = Math.max(
+    ...tracks.map((track) =>
+      track.entries.reduce((total, entry) => total + entry.bars, 0),
+    ),
+  );
+  const mixer = playing ? audio.arrangementMixer : tracks;
 
   function update(next: PatternArrangementEntry[]) {
-    updateDraft({ ...draft, entries: next });
+    updateDraft({
+      ...draft,
+      tracks: tracks.map((track, index) =>
+        index === trackIndex ? { ...track, entries: next } : track,
+      ),
+    });
   }
   function updateDraft(next: typeof draft) {
-    if (savePatternArrangement(next)) setDraft(next);
+    if (!savePatternArrangement(next)) return false;
+    setDraft(next);
+    selectTrack(Math.min(trackIndex, next.tracks.length - 1));
+    return true;
   }
   function move(index: number, offset: number) {
     const next = [...entries];
@@ -56,7 +76,7 @@ export function PatternArrangement({
         <h2 id="arrangement-heading">Pattern arrangement</h2>
         <button
           className="primary"
-          disabled={!playing && (!entries.length || missing)}
+          disabled={!playing && (!totalBars || missing)}
           onClick={() =>
             playing
               ? stopPatternArrangement()
@@ -77,7 +97,7 @@ export function PatternArrangement({
         </label>
         <div className="row pattern-library-actions">
           <button
-            disabled={!name.trim() || !entries.length || missing}
+            disabled={!name.trim() || !totalBars || missing}
             onClick={() => {
               if (!editNamedArrangement("add", name, draft)) return;
               setSaved(readNamedArrangements());
@@ -88,7 +108,7 @@ export function PatternArrangement({
             Save as named arrangement
           </button>
           <button
-            disabled={!selectedArrangement || !entries.length || missing}
+            disabled={!selectedArrangement || !totalBars || missing}
             onClick={() => {
               if (
                 selectedArrangement &&
@@ -121,7 +141,7 @@ export function PatternArrangement({
             onClick={() => {
               if (selectedArrangement)
                 updateDraft({
-                  entries: selectedArrangement.entries,
+                  tracks: selectedArrangement.tracks,
                   loop: selectedArrangement.loop,
                 });
             }}
@@ -169,6 +189,80 @@ export function PatternArrangement({
         </div>
         <div className="row pattern-library-actions">
           <select
+            aria-label="Track to edit"
+            value={trackIndex}
+            disabled={playing}
+            onChange={(event) => selectTrack(Number(event.target.value))}
+          >
+            {tracks.map((_track, index) => (
+              <option key={index} value={index}>
+                Track {index + 1}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={playing || tracks.length >= maxArrangementTracks}
+            onClick={() => {
+              if (
+                updateDraft({
+                  ...draft,
+                  tracks: [
+                    ...tracks,
+                    { entries: [], muted: false, solo: false },
+                  ],
+                })
+              )
+                selectTrack(tracks.length);
+            }}
+          >
+            Add track
+          </button>
+          <button
+            disabled={playing || trackIndex === 0}
+            onClick={() =>
+              updateDraft({
+                ...draft,
+                tracks: tracks.filter((_track, index) => index !== trackIndex),
+              })
+            }
+          >
+            Remove track
+          </button>
+        </div>
+        <div
+          className="row pattern-library-actions"
+          role="group"
+          aria-label="Arrangement track mixer"
+        >
+          {mixer.map((track, index) => (
+            <div className="row" key={index}>
+              <b>Track {index + 1}</b>
+              {(["muted", "solo"] as const).map((control) => (
+                <button
+                  key={control}
+                  aria-label={`${control === "muted" ? "Mute" : "Solo"} track ${index + 1}`}
+                  aria-pressed={track[control]}
+                  className={track[control] ? "selected" : ""}
+                  onClick={() => {
+                    const on = !track[control];
+                    if (playing) changeArrangementTrackMix(index, control, on);
+                    else
+                      updateDraft({
+                        ...draft,
+                        tracks: tracks.map((item, i) =>
+                          i === index ? { ...item, [control]: on } : item,
+                        ),
+                      });
+                  }}
+                >
+                  {control === "muted" ? "Mute" : "Solo"}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="row pattern-library-actions">
+          <select
             aria-label="Pattern to add"
             value={library.has(selected) ? selected : ""}
             disabled={playing}
@@ -203,7 +297,9 @@ export function PatternArrangement({
               <li
                 key={id}
                 aria-current={
-                  activeName === "Arrangement" && position === index + 1
+                  activeName === "Arrangement" &&
+                  trackIndex === 0 &&
+                  position === index + 1
                     ? "step"
                     : undefined
                 }
@@ -264,7 +360,9 @@ export function PatternArrangement({
         )}
         <output aria-label="Arrangement status">
           {activeName
-            ? `${activeName} · Playing entry ${position}`
+            ? position
+              ? `${activeName} · Playing entry ${position}`
+              : `${activeName} · Playing other tracks`
             : queuedName
               ? `Waiting for next bar`
               : `${totalBars} ${totalBars === 1 ? "bar" : "bars"}`}

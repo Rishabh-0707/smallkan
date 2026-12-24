@@ -34,7 +34,7 @@ try {
     const engine = await window.beatLabFixture,
       events = [];
     const original = engine.playBuffer;
-    engine.playBuffer = function (buffer, time, level, group) {
+    engine.playBuffer = function (buffer, time, level, group, lane) {
       events.push({
         kind:
           buffer === this.samples[0]
@@ -45,10 +45,20 @@ try {
         step: this.nextStep,
         level,
         time,
+        lane: lane?.index,
       });
       const event = events.at(-1);
-      original.call(this, buffer, time, level, group);
+      original.call(this, buffer, time, level, group, lane);
       const source = group ? [...group].at(-1) : [...this.scheduled].at(-1);
+      if (lane) {
+        const gain = this.noteTags.get(source).amp.gain;
+        event.gain = gain.value;
+        const target = gain.setTargetAtTime.bind(gain);
+        gain.setTargetAtTime = (value, ...args) => {
+          event.targetGain = value;
+          return target(value, ...args);
+        };
+      }
       const stop = source.stop.bind(source);
       source.stop = (...args) => {
         if (time > this.ctx.currentTime) event.cancelled = true;
@@ -410,6 +420,43 @@ try {
         if (downbeats.map(({ step, kind }) => `${step}:${kind}`).join() !== "16:kick,32:kick,48:kick,64:hat" ||
             Math.abs(downbeats[3].time - (loopStart + 2.96)) > 0.001 || engine.sequence || !engine.metronome)
           throw Error("Looping or switching arrangements added or lost a downbeat");
+        engine.stopMetronome();
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      events.length = 0;
+      const layeredStart = engine.ctx.currentTime + 0.6;
+      try {
+        clock(layeredStart - 0.29);
+        engine.epoch = layeredStart - 1;
+        await engine.metronomeToggle();
+        clearInterval(engine.timer);
+        await engine.playArrangementTracks([
+          { entries: [{ name: "Dry", pattern: outgoing, bars: 1 }], muted: false, solo: false },
+          { entries: [{ name: "Early", pattern: { ...outgoing, microtiming: [-0.04, ...Array(15).fill(0)] }, bars: 2 }], muted: true, solo: false },
+        ], "Layered", false);
+        for (let i = -2; i <= 20; i++) {
+          clock(layeredStart + i / 10 + 0.002);
+          engine.pumpClock();
+          if (i === -1) {
+            const dry = events.find((e) => e.step === 16 && e.lane === 0 && !e.cancelled);
+            const early = events.find((e) => e.step === 16 && e.lane === 1 && !e.cancelled);
+            if (!dry || !early || dry.gain <= 0 || early.gain !== 0 ||
+                Math.abs(dry.time - layeredStart) > 0.001 ||
+                Math.abs(early.time - (layeredStart - 0.04)) > 0.001)
+              throw Error("Layered sources did not share a downbeat with independent timing and gain");
+            engine.setArrangementTrackMix(1, "muted", false);
+            engine.setArrangementTrackMix(1, "solo", true);
+            if (dry.targetGain !== 0 || early.targetGain <= 0)
+              throw Error("Live solo did not isolate the selected layer");
+            engine.setArrangementTrackMix(1, "muted", true);
+            if (early.targetGain !== 0) throw Error("Muting a soloed track left it audible");
+            engine.setArrangementTrackMix(1, "muted", false);
+          }
+        }
+        const lastBar = events.filter((e) => e.step === 32 && e.lane !== undefined);
+        if (lastBar.length !== 1 || lastBar[0].lane !== 1 || lastBar[0].gain <= 0 || engine.sequence || !engine.metronome)
+          throw Error("The short track did not rest through the longer track's final bar");
         engine.stopMetronome();
       } finally {
         delete engine.ctx.currentTime;

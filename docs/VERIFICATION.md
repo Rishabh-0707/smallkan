@@ -240,3 +240,7 @@ The audio-engine fixture verifies a four-bar arrangement with three entries and 
 ## Named arrangement loops and live switching
 
 The Beat Lab fixture uses Chromium's silent output sink to verify repeated downbeats and a switch from a looping arrangement into a one-pass arrangement, with the metronome still running. The browser and Electron flows cover saving two names, restoring an older draft format, reloading the saved loop setting, and switching between saved arrangements during playback.
+
+## Multitrack Beat Lab arrangements
+
+The audio fixture verifies that two tracks can schedule the same pad around a shared downbeat, including an independent early offset. It checks source gains when muting and soloing, verifies that the shorter track rests while the longer track continues, and confirms that the metronome continues when the arrangement ends. The browser and Electron flows cover restoring a single-track draft, saving a layered arrangement, restoring saved mute, and changing mute and solo during playback.

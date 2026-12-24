@@ -68,7 +68,10 @@ export async function exercise(page, desktop = null) {
   await page.getByRole("button", { name: "Play pattern" }).click();
   await page.getByRole("button", { name: "Record pads", exact: true }).click();
   await patterns.selectOption({ label: "Opening groove" });
-  await loadNamed.click();
+  await page.getByRole("button", { name: "Queue for next bar" }).click();
+  await page
+    .getByRole("button", { name: "Kick step 2", pressed: before !== "true" })
+    .waitFor();
   assert.notEqual(await step.getAttribute("aria-pressed"), before);
   await page.getByRole("button", { name: "Stop pattern" }).waitFor();
   await page

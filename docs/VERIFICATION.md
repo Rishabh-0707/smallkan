@@ -228,3 +228,7 @@ The browser and Electron workflows verify that polyphonic and channel pressure r
 ## Named Beat Lab patterns
 
 The browser and Electron workflows save two patterns, reject a duplicate name, and load a named pattern during playback. They verify that the sequencer stays running, pad recording disarms, and the named library survives a reload. They also exercise updating and deleting a snapshot and verify that the quick slot can still be saved and loaded.
+
+## Bar-queued Beat Lab switching
+
+The audio-engine regression checks scheduled sources on both sides of the bar, including the incoming pattern's first step, swing and early microtiming. It covers replacing and cancelling a pending choice, the cancellation cutoff after an early hit, and pad recording on the new pattern. The browser and Electron workflows queue a saved pattern and verify continuous playback. A separate 30.2-second playback regression passed all 120 signal probes with zero late steps, clock stalls, or follower deadline misses.

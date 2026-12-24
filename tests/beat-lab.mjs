@@ -271,11 +271,75 @@ try {
       engine.stopSequence();
       events.length = 0;
       engine.setTempo(240);
+      const outgoing = generate("House");
+      outgoing.rows = outgoing.rows.map((row) => row.map(() => false));
+      outgoing.rows[0][0] = outgoing.rows[0][15] = true;
+      outgoing.swing = 0.25;
+      const incoming = generate("Techno", undefined, 64);
+      incoming.rows = incoming.rows.map((row) => row.map(() => false));
+      incoming.rows[2][0] = incoming.rows[2][1] = true;
+      incoming.swing = 0.5;
+      incoming.microtiming = [0, 0, -0.04, ...Array(13).fill(0)];
+      const boundary = engine.ctx.currentTime + 0.6;
+      const clock = (time) => Object.defineProperty(engine.ctx, "currentTime", {
+        configurable: true,
+        value: time,
+      });
+      try {
+        clock(boundary - 0.3);
+        engine.epoch = boundary - 1;
+        engine.replacePattern(outgoing);
+        await engine.sequenceToggle();
+        clearInterval(engine.timer);
+        await engine.metronomeToggle();
+        engine.setPadRecording(true);
+        engine.queuePattern("Cancelled", incoming);
+        engine.cancelPatternSwitch();
+        if (engine.queuedPatternName) throw Error("Switch was not cancelled");
+        engine.queuePattern("Old request", outgoing);
+        engine.queuePattern("New request", incoming);
+        clock(boundary - 0.1);
+        engine.pumpClock();
+        if (engine.pattern.genre !== "House" || !engine.padRecording ||
+            engine.queuedPatternName !== "New request")
+          throw Error("Pattern or recording state changed before the bar");
+        clock(boundary - 0.02);
+        let locked = false;
+        try { engine.cancelPatternSwitch(); } catch { locked = true; }
+        if (!locked) throw Error("Cancellation discarded a committed early hit");
+        clock(boundary + 0.002);
+        engine.pumpClock();
+        if (!engine.sequence || !engine.metronome || engine.epoch !== boundary - 1 ||
+            engine.step !== 0 || engine.pattern.genre !== "Techno" ||
+            engine.padRecording || engine.queuedPatternName)
+          throw Error("The queued pattern did not take over on its first step");
+        const at = (kind, step) => events.filter((event) =>
+          event.kind === kind && event.step === step && !event.cancelled);
+        if (at("kick", 15).length !== 1 || at("kick", 16).length ||
+            at("hat", 16).length !== 1 || at("hat", 17).length !== 1 ||
+            Math.abs(at("hat", 16)[0].time - (boundary - 0.04)) > 0.001 ||
+            Math.abs(at("hat", 17)[0].time - (boundary + 0.05375)) > 0.001 ||
+            at("click", 16).length !== 1 || engine.diagnostics.lateSteps)
+          throw Error("The handoff lost a hit, changed swing, or disturbed the clock");
+        engine.setPadRecording(true);
+        await engine.pad(0);
+        if (!engine.pattern.rows[0][0] || engine.pattern.rows[0][16])
+          throw Error("Recording after the handoff used the master bar as the pattern origin");
+        engine.queuePattern("Stop cancels", outgoing);
+        engine.stopSequence();
+        if (engine.queuedPatternName) throw Error("Stopping retained the queued switch");
+        engine.stopMetronome();
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      events.length = 0;
+      engine.setTempo(240);
       const p = generate("House", undefined, 64);
       p.rows = p.rows.map((row) => row.map(() => false));
       p.rows[0][63] = true;
       p.swing = 0.5;
-      engine.setPattern(p);
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      engine.replacePattern(p);
       await engine.sequenceToggle();
       const meter = new Float32Array(engine.meter.fftSize);
       let peak = 0;

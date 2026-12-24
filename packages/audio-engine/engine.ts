@@ -43,6 +43,7 @@ type HeldPad = {
   edit: PadEdit;
   cell: PadEdit["cells"][number];
 };
+type PatternSwitch = { name: string; pattern: Pattern; step: number };
 function padCell(pattern: Pattern, voice: number, step: number): PadCell {
   return [
     pattern.rows[voice][step],
@@ -470,6 +471,8 @@ export class WebAudioEngine implements AudioEngine {
   tempo = 124;
   epoch = 0;
   pattern: Pattern = generate("House");
+  private patternStartStep = 0;
+  private patternSwitch: PatternSwitch | null = null;
   samples: AudioBuffer[] = [];
   sequence = false;
   padRecording = false;
@@ -485,7 +488,7 @@ export class WebAudioEngine implements AudioEngine {
   timer: ReturnType<typeof setInterval> | undefined;
   private scheduled = new Set<AudioBufferSourceNode>();
   private sequenceNodes = new Set<AudioBufferSourceNode>();
-  private earlyNotes = new Map<string, number>();
+  private earlyNotes = new Map<string, { step: number; start: number }>();
   private metronomeNodes = new Set<AudioBufferSourceNode>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
@@ -869,6 +872,7 @@ export class WebAudioEngine implements AudioEngine {
     )
       return;
     if (this.ctx.state !== "running") await this.resumeAudio();
+    this.applyDuePatternSwitch();
     this.heldPads.delete(v);
     const now = this.ctx.currentTime;
     const recordTime = midiRecordingTime(now, inputOffsetMs);
@@ -888,7 +892,7 @@ export class WebAudioEngine implements AudioEngine {
           this.pattern.swing ?? 0,
         ),
         steps = patternSteps(this.pattern),
-        step = ((absolute % steps) + steps) % steps;
+        step = this.patternIndex(absolute, steps);
       const p = normalizePattern(this.pattern);
       const edit: PadEdit = { voice: v, cells: [] };
       if (this.padRecordMode === "replace" && !this.replacedVoices.has(v)) {
@@ -932,6 +936,7 @@ export class WebAudioEngine implements AudioEngine {
     note: number | null,
     pressure: number,
   ) {
+    this.applyDuePatternSwitch();
     if (
       !this.padRecording ||
       !this.sequence ||
@@ -990,7 +995,7 @@ export class WebAudioEngine implements AudioEngine {
       if (
         tag?.voice === voice &&
         (tag.step === monitoredStep ||
-          !pattern.rows[voice][((tag.step % steps) + steps) % steps]) &&
+          !pattern.rows[voice][this.patternIndex(tag.step, steps)]) &&
         (this.startTimes.get(source) ?? 0) > now
       ) {
         source.stop();
@@ -1020,10 +1025,67 @@ export class WebAudioEngine implements AudioEngine {
     this.setPattern(p);
   }
   replacePattern(pattern: Pattern) {
+    this.patternSwitch = null;
+    this.patternStartStep = 0;
     this.setPattern(pattern);
+    this.clearPadEdits();
+  }
+  private clearPadEdits() {
     this.padEdits = [];
     this.heldPads.clear();
     this.replacedVoices = new Set();
+  }
+  private patternIndex(step: number, length: number) {
+    return (((step - this.patternStartStep) % length) + length) % length;
+  }
+  get queuedPatternName() {
+    return this.patternSwitch?.name ?? null;
+  }
+  private earlyHitStarted(step: number) {
+    return [...this.earlyNotes.values()].some(
+      (hit) => hit.step === step && hit.start <= this.ctx.currentTime,
+    );
+  }
+  queuePattern(name: string, pattern: Pattern) {
+    if (!this.sequence)
+      throw Error("Start the pattern before queueing a switch");
+    this.applyDuePatternSwitch();
+    if (this.patternSwitch && this.earlyHitStarted(this.patternSwitch.step))
+      throw Error("The queued switch has already started");
+    const next = nextStepAt(
+      this.ctx.currentTime + 0.001,
+      this.tempo,
+      this.epoch,
+    );
+    let step = Math.ceil(next / 16) * 16;
+    // The outgoing downbeat may already have sounded with negative microtiming.
+    if (this.earlyHitStarted(step)) step += 16;
+    this.patternSwitch = { name, pattern: normalizePattern(pattern), step };
+    this.rescheduleClock();
+    this.pumpClock();
+  }
+  cancelPatternSwitch() {
+    this.applyDuePatternSwitch();
+    if (!this.patternSwitch) return;
+    if (this.earlyHitStarted(this.patternSwitch.step))
+      throw Error("The queued switch has already started");
+    this.patternSwitch = null;
+    this.rescheduleClock();
+    this.pumpClock();
+  }
+  private applyDuePatternSwitch() {
+    const queued = this.patternSwitch;
+    if (
+      !queued ||
+      stepTime(queued.step, this.tempo, this.epoch) > this.ctx.currentTime
+    )
+      return;
+    this.patternSwitch = null;
+    this.pattern = queued.pattern;
+    this.patternStartStep = queued.step;
+    this.resetPadCapture(false, "overdub");
+    this.clearPadEdits();
+    this.monitored.clear();
   }
   get padCountInRemaining() {
     if (this.recordingStartStep === null) return 0;
@@ -1041,11 +1103,7 @@ export class WebAudioEngine implements AudioEngine {
     if (on && !this.sequence)
       throw Error("Start the pattern before recording pads");
     const hadCountIn = this.padCountInRemaining > 0;
-    this.padRecording = on;
-    this.heldPads.clear();
-    this.padRecordMode = mode;
-    this.replacedVoices = new Set();
-    this.recordingStartStep = null;
+    this.resetPadCapture(on, mode);
     if (on && countIn) {
       const nextStep = nextStepAt(
         this.ctx.currentTime + 0.02,
@@ -1058,6 +1116,13 @@ export class WebAudioEngine implements AudioEngine {
       this.rescheduleClock();
       this.pumpClock();
     }
+  }
+  private resetPadCapture(on: boolean, mode: PadRecordMode) {
+    this.padRecording = on;
+    this.heldPads.clear();
+    this.padRecordMode = mode;
+    this.replacedVoices = new Set();
+    this.recordingStartStep = null;
   }
   setPattern(pattern: Pattern) {
     this.pattern = normalizePattern(pattern);
@@ -1090,6 +1155,7 @@ export class WebAudioEngine implements AudioEngine {
       }
   }
   private rescheduleClock() {
+    this.applyDuePatternSwitch();
     this.consumeTicks();
     this.tickTimes.clear();
     this.stopNodes(this.sequenceNodes, true);
@@ -1117,9 +1183,10 @@ export class WebAudioEngine implements AudioEngine {
     this.timer = setInterval(() => this.pumpClock(), 24);
   }
   private pumpClock() {
+    this.applyDuePatternSwitch();
     this.consumeTicks();
-    for (const [key, step] of this.earlyNotes)
-      if (step <= this.consumedStep) this.earlyNotes.delete(key);
+    for (const [key, hit] of this.earlyNotes)
+      if (hit.step <= this.consumedStep) this.earlyNotes.delete(key);
     for (const [key, time] of this.monitored)
       if (time < this.ctx.currentTime - 0.1) this.monitored.delete(key);
     while (this.nextTime < this.ctx.currentTime + 0.2) {
@@ -1130,16 +1197,19 @@ export class WebAudioEngine implements AudioEngine {
       else {
         this.tickTimes.set(this.nextStep, this.nextTime);
         const when = Math.max(this.ctx.currentTime, this.nextTime);
+        const incoming = this.switchAtStep(this.nextStep);
+        const pattern = incoming?.pattern ?? this.pattern;
+        const startStep = incoming?.step ?? this.patternStartStep;
         if (this.sequence)
-          this.pattern.rows.forEach((_row, v) => {
-            const level = stepLevel(this.pattern, v, this.nextStep);
+          pattern.rows.forEach((_row, v) => {
+            const level = stepLevel(pattern, v, this.nextStep - startStep);
             const key = v + ":" + this.nextStep;
             if (
               level > 0 &&
-              !this.monitored.has(key) &&
+              (incoming || !this.monitored.has(key)) &&
               !this.earlyNotes.has(key)
             ) {
-              const offset = this.pattern.microtiming?.[v] ?? 0;
+              const offset = pattern.microtiming?.[v] ?? 0;
               const start = Math.max(this.ctx.currentTime, when + offset);
               this.playBuffer(
                 this.samples[v],
@@ -1148,12 +1218,14 @@ export class WebAudioEngine implements AudioEngine {
                 this.sequenceNodes,
               );
               if (start < this.nextTime)
-                this.earlyNotes.set(key, this.nextStep);
+                this.earlyNotes.set(key, { step: this.nextStep, start });
             }
           });
         const countInStart = (this.recordingStartStep ?? -Infinity) - 16;
         const countInClick =
-          this.nextStep >= countInStart && this.nextStep < countInStart + 16;
+          !incoming &&
+          this.nextStep >= countInStart &&
+          this.nextStep < countInStart + 16;
         if ((this.metronome || countInClick) && this.nextStep % 4 === 0)
           this.playBuffer(
             this.clicks[
@@ -1169,10 +1241,15 @@ export class WebAudioEngine implements AudioEngine {
         this.nextStep,
         this.tempo,
         this.epoch,
-        this.pattern.swing ?? 0,
+        (this.switchAtStep(this.nextStep)?.pattern ?? this.pattern).swing ?? 0,
       );
       if (this.nextTime < this.ctx.currentTime - 0.1) this.rescheduleClock();
     }
+  }
+  private switchAtStep(step: number) {
+    return this.patternSwitch && step >= this.patternSwitch.step
+      ? this.patternSwitch
+      : null;
   }
   async sequenceToggle() {
     if (this.ctx.state !== "running") await this.resumeAudio();
@@ -1206,6 +1283,8 @@ export class WebAudioEngine implements AudioEngine {
     this.stopIdleClock();
   }
   stopSequence() {
+    this.applyDuePatternSwitch();
+    this.patternSwitch = null;
     this.sequence = false;
     this.setPadRecording(false);
     this.monitored.clear();
@@ -1222,15 +1301,15 @@ export class WebAudioEngine implements AudioEngine {
   get step() {
     const count = patternSteps(this.pattern);
     return this.sequence
-      ? ((soundingStepAt(
-          this.ctx.currentTime,
-          this.tempo,
-          this.epoch,
-          this.pattern.swing ?? 0,
-        ) %
-          count) +
-          count) %
-          count
+      ? this.patternIndex(
+          soundingStepAt(
+            this.ctx.currentTime,
+            this.tempo,
+            this.epoch,
+            this.pattern.swing ?? 0,
+          ),
+          count,
+        )
       : -1;
   }
   async recordToggle(onSave: (blob: Blob) => void) {

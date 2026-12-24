@@ -45,6 +45,14 @@ type HeldPad = {
 };
 type PatternSwitch = { name: string; pattern: Pattern; step: number };
 export type ArrangementPattern = { name: string; pattern: Pattern; bars: number };
+type ArrangementRun = {
+  name: string;
+  start: number;
+  length: number;
+  loop: boolean;
+  leadIn: boolean;
+  entries: PatternSwitch[];
+};
 export const maxArrangementPatterns = 24;
 export const maxArrangementBars = 16;
 function padCell(pattern: Pattern, voice: number, step: number): PadCell {
@@ -476,12 +484,9 @@ export class WebAudioEngine implements AudioEngine {
   pattern: Pattern = generate("House");
   private patternStartStep = 0;
   private patternSwitches: PatternSwitch[] = [];
-  private arrangement: {
-    start: number;
-    end: number;
-    count: number;
-    leadIn: boolean;
-  } | null = null;
+  private arrangement: ArrangementRun | null = null;
+  private pendingArrangement: ArrangementRun | null = null;
+  private currentArrangementEntry = 0;
   samples: AudioBuffer[] = [];
   sequence = false;
   padRecording = false;
@@ -1036,6 +1041,7 @@ export class WebAudioEngine implements AudioEngine {
   replacePattern(pattern: Pattern) {
     this.patternSwitches = [];
     this.arrangement = null;
+    this.pendingArrangement = null;
     this.patternStartStep = 0;
     this.setPattern(pattern);
     this.clearPadEdits();
@@ -1049,12 +1055,17 @@ export class WebAudioEngine implements AudioEngine {
     return (((step - this.patternStartStep) % length) + length) % length;
   }
   get queuedPatternName() {
-    return this.arrangement ? null : this.patternSwitches[0]?.name ?? null;
+    return this.patternSwitches[0]?.name ?? null;
   }
   get arrangementPosition() {
-    return this.arrangement
-      ? this.arrangement.count - this.patternSwitches.length
-      : null;
+    if (this.arrangement) return this.currentArrangementEntry;
+    return this.pendingArrangement ? 0 : null;
+  }
+  get arrangementName() {
+    return this.arrangement?.name ?? null;
+  }
+  get queuedArrangementName() {
+    return this.pendingArrangement?.name ?? null;
   }
   private earlyHitStarted(step: number) {
     return [...this.earlyNotes.values()].some(
@@ -1074,7 +1085,7 @@ export class WebAudioEngine implements AudioEngine {
   }
   queuePattern(name: string, pattern: Pattern) {
     this.applyDuePatternSwitch();
-    if (this.arrangement)
+    if (this.arrangement || this.pendingArrangement)
       throw Error("Stop the arrangement before queueing a pattern");
     if (!this.sequence)
       throw Error("Start the pattern before queueing a switch");
@@ -1087,7 +1098,7 @@ export class WebAudioEngine implements AudioEngine {
   }
   cancelPatternSwitch() {
     this.applyDuePatternSwitch();
-    if (this.arrangement || !this.patternSwitches.length) return;
+    if (!this.patternSwitches.length) return;
     this.checkPendingSwitch();
     this.patternSwitches = [];
     this.rescheduleClock();
@@ -1098,7 +1109,11 @@ export class WebAudioEngine implements AudioEngine {
     if (pending && this.earlyHitStarted(pending.step))
       throw Error("The queued switch has already started");
   }
-  async playArrangement(entries: readonly ArrangementPattern[]) {
+  async playArrangement(
+    entries: readonly ArrangementPattern[],
+    name = "Arrangement",
+    loop = false,
+  ) {
     if (!entries.length || entries.length > maxArrangementPatterns)
       throw Error("Add 1 to 24 patterns to the arrangement");
     const patterns = entries.map(({ name, pattern, bars }) => {
@@ -1108,20 +1123,24 @@ export class WebAudioEngine implements AudioEngine {
     });
     if (this.ctx.state !== "running") await this.resumeAudio();
     this.applyDuePatternSwitch();
-    if (this.arrangement) return;
     this.checkPendingSwitch();
+    if (this.pendingArrangement && this.earlyHitStarted(this.pendingArrangement.start))
+      throw Error("The queued arrangement has already started");
     const start = this.nextPatternBar();
-    let end = start;
-    this.patternSwitches = patterns.map(({ name, pattern, bars }) => {
-      const step = end;
-      end += bars * 16;
+    let length = 0;
+    const switches = patterns.map(({ name, pattern, bars }) => {
+      const step = length;
+      length += bars * 16;
       return { name, pattern, step };
     });
-    this.arrangement = {
+    this.patternSwitches = [];
+    this.pendingArrangement = {
+      name,
       start,
-      end,
-      count: patterns.length,
-      leadIn: this.sequence,
+      length,
+      loop,
+      entries: switches,
+      leadIn: this.pendingArrangement?.leadIn ?? this.sequence,
     };
     this.sequence = true;
     if (this.timer) {
@@ -1131,29 +1150,49 @@ export class WebAudioEngine implements AudioEngine {
   }
   private applyDuePatternSwitch() {
     const now = this.ctx.currentTime;
-    const due = this.patternSwitches.findLastIndex(
-      (item) => stepTime(item.step, this.tempo, this.epoch) <= now,
-    );
-    if (due >= 0) {
-      const queued = this.patternSwitches[due];
-      this.patternSwitches.splice(0, due + 1);
-      this.pattern = queued.pattern;
-      this.patternStartStep = queued.step;
-      this.resetPadCapture(false, "overdub");
-      this.clearPadEdits();
-      this.monitored.clear();
+    const step = soundingStepAt(now, this.tempo, this.epoch);
+    const pending = this.pendingArrangement;
+    const starting = pending && step >= pending.start;
+    if (starting) {
+      this.arrangement = pending;
+      this.pendingArrangement = null;
     }
-    if (
-      this.arrangement &&
-      stepTime(this.arrangement.end, this.tempo, this.epoch) <= now
-    ) {
-      this.arrangement = null;
-      this.sequence = false;
-      this.resetPadCapture(false, "overdub");
-      this.monitored.clear();
-      this.earlyNotes.clear();
-      this.stopIdleClock();
+    if (this.arrangement) {
+      const entry = this.arrangementEntryAt(this.arrangement, step);
+      if (entry) {
+        this.currentArrangementEntry = entry.index + 1;
+        if (starting || entry.step !== this.patternStartStep)
+          this.activatePattern(normalizePattern(entry.pattern), entry.step);
+      } else {
+        this.arrangement = null;
+        if (this.pendingArrangement) this.pendingArrangement.leadIn = false;
+        else this.sequence = false;
+        this.resetPadCapture(false, "overdub");
+        this.monitored.clear();
+        this.earlyNotes.clear();
+        this.stopIdleClock();
+      }
     }
+    const queued = this.patternSwitches[0];
+    if (queued && step >= queued.step) {
+      this.patternSwitches = [];
+      this.activatePattern(queued.pattern, queued.step);
+    }
+  }
+  private activatePattern(pattern: Pattern, step: number) {
+    this.pattern = pattern;
+    this.patternStartStep = step;
+    this.resetPadCapture(false, "overdub");
+    this.clearPadEdits();
+    this.monitored.clear();
+  }
+  private arrangementEntryAt(run: ArrangementRun, step: number) {
+    const elapsed = step - run.start;
+    if (elapsed < 0 || (!run.loop && elapsed >= run.length)) return;
+    const local = elapsed % run.length;
+    const index = run.entries.findLastIndex((entry) => entry.step <= local);
+    const entry = run.entries[index];
+    return { ...entry, index, step: step - local + entry.step };
   }
   get padCountInRemaining() {
     if (this.recordingStartStep === null) return 0;
@@ -1266,15 +1305,15 @@ export class WebAudioEngine implements AudioEngine {
       else {
         this.tickTimes.set(this.nextStep, this.nextTime);
         const when = Math.max(this.ctx.currentTime, this.nextTime);
-        const incoming = this.switchAtStep(this.nextStep);
+        const run = this.arrangementAtStep(this.nextStep);
+        const incoming = this.switchAtStep(this.nextStep, run);
         const pattern = incoming?.pattern ?? this.pattern;
         const startStep = incoming?.step ?? this.patternStartStep;
-        const arrangement = this.arrangement;
         const playsStep =
           this.sequence &&
-          (!arrangement ||
-            ((arrangement.leadIn || this.nextStep >= arrangement.start) &&
-              this.nextStep < arrangement.end));
+          (run
+            ? run.loop || this.nextStep < run.start + run.length
+            : this.pendingArrangement?.leadIn !== false);
         if (playsStep)
           pattern.rows.forEach((_row, v) => {
             const level = stepLevel(pattern, v, this.nextStep - startStep);
@@ -1322,7 +1361,17 @@ export class WebAudioEngine implements AudioEngine {
       if (this.nextTime < this.ctx.currentTime - 0.1) this.rescheduleClock();
     }
   }
-  private switchAtStep(step: number) {
+  private arrangementAtStep(step: number) {
+    const pending = this.pendingArrangement;
+    return pending && step >= pending.start ? pending : this.arrangement;
+  }
+  private switchAtStep(step: number, run = this.arrangementAtStep(step)) {
+    if (run) {
+      const entry = this.arrangementEntryAt(run, step);
+      return run === this.pendingArrangement || entry?.step !== this.patternStartStep
+        ? entry
+        : undefined;
+    }
     return this.patternSwitches.findLast((item) => step >= item.step);
   }
   async sequenceToggle() {
@@ -1360,6 +1409,7 @@ export class WebAudioEngine implements AudioEngine {
     this.applyDuePatternSwitch();
     this.patternSwitches = [];
     this.arrangement = null;
+    this.pendingArrangement = null;
     this.sequence = false;
     this.setPadRecording(false);
     this.monitored.clear();
@@ -1375,7 +1425,7 @@ export class WebAudioEngine implements AudioEngine {
   }
   get step() {
     const count = patternSteps(this.pattern);
-    return this.sequence && (this.arrangement?.leadIn || this.arrangementPosition !== 0)
+    return this.sequence && (this.pendingArrangement?.leadIn || this.arrangementPosition !== 0)
       ? this.patternIndex(
           soundingStepAt(
             this.ctx.currentTime,

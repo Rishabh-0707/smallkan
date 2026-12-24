@@ -236,3 +236,7 @@ The audio-engine regression checks scheduled sources on both sides of the bar, i
 ## Beat Lab pattern arrangement
 
 The audio-engine fixture verifies a four-bar arrangement with three entries and a repeated pattern. It checks the scheduled source times at each downbeat, including an early hit, and verifies that the metronome continues after the sequencer stops. The browser and Electron flows verify reordering, bar counts after reload, one-pass playback, and removal of a missing entry. A separate 30.2-second playback regression passed all 118 signal probes with zero late steps, clock stalls, or follower deadline misses.
+
+## Named arrangement loops and live switching
+
+The Beat Lab fixture uses Chromium's silent output sink to verify repeated downbeats and a switch from a looping arrangement into a one-pass arrangement, with the metronome still running. The browser and Electron flows cover saving two names, restoring an older draft format, reloading the saved loop setting, and switching between saved arrangements during playback.

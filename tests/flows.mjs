@@ -70,6 +70,16 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByRole("button", { name: "Add to arrangement" }).click();
   await arrangement.getByRole("button", { name: "Move entry 2 up" }).click();
   await arrangement.getByLabel("Bars for entry 1").selectOption("2");
+  const savedArrangements = arrangement.getByLabel("Saved arrangements", { exact: true });
+  const arrangementName = arrangement.getByLabel("Arrangement name", { exact: true });
+  const loopArrangement = arrangement.getByLabel("Loop on playback", { exact: true });
+  const saveArrangement = arrangement.getByRole("button", { name: "Save as named arrangement", exact: true });
+  await loopArrangement.check();
+  await arrangementName.fill("Loop set");
+  await saveArrangement.click();
+  await loopArrangement.uncheck();
+  await arrangementName.fill("Encore");
+  await saveArrangement.click();
   await patternName.clear();
   await page.getByRole("button", { name: "Play pattern", exact: true }).focus();
   await page.keyboard.press("q");
@@ -136,6 +146,11 @@ export async function exercise(page, desktop = null) {
   );
   await page.getByTestId("import").setInputFiles(wav);
   await page.getByText("Already in your library", { exact: false }).waitFor();
+  await page.evaluate(() => {
+    const key = "smallkan.patternArrangement";
+    const { entries } = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(entries));
+  });
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   assert.equal(await page.locator("section.deck-B h3").innerText(), "0");
@@ -146,6 +161,16 @@ export async function exercise(page, desktop = null) {
   await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Alternate groove" }).waitFor();
   await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Opening groove" }).waitFor();
   await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).waitFor();
+  await savedArrangements.selectOption({ label: "Loop set" });
+  await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
+  assert(await loopArrangement.isChecked());
+  await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
+  await arrangement.getByText(/Loop set · Playing entry/).waitFor();
+  await savedArrangements.selectOption({ label: "Encore" });
+  await arrangement.getByRole("button", { name: "Queue saved arrangement", exact: true }).click();
+  await arrangement.getByText(/Encore · Playing entry/).waitFor();
+  await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).waitFor();
+  await loopArrangement.uncheck();
   await patterns.selectOption({ label: "Alternate groove" });
   await loadNamed.click();
   assert.equal(await step.getAttribute("aria-pressed"), before);

@@ -52,6 +52,8 @@ export function BeatLab() {
   const [selectedPattern, selectPattern] = useState("");
   const [queuedPattern, setQueuedPattern] = useState(audio.queuedPatternName);
   const [arrangementPosition, setArrangementPosition] = useState(audio.arrangementPosition);
+  const [arrangementName, setArrangementName] = useState(audio.arrangementName);
+  const [queuedArrangement, setQueuedArrangement] = useState(audio.queuedArrangementName);
   const selected = library.get(selectedPattern);
   useEffect(() => {
     const t = setInterval(() => {
@@ -59,6 +61,8 @@ export function BeatLab() {
       setCountIn(audio.padCountInRemaining);
       setQueuedPattern(audio.queuedPatternName);
       setArrangementPosition(audio.arrangementPosition);
+      setArrangementName(audio.arrangementName);
+      setQueuedArrangement(audio.queuedArrangementName);
     }, 40);
     return () => clearInterval(t);
   }, []);
@@ -280,7 +284,7 @@ export function BeatLab() {
           </div>
         </section>
       </div>
-      <PatternArrangement library={library} position={arrangementPosition} />
+      <PatternArrangement library={library} position={arrangementPosition} activeName={arrangementName} queuedName={queuedArrangement} />
       <section className="panel sequencer">
         <div className="section-head">
           <h2>

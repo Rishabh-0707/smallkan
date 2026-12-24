@@ -772,9 +772,11 @@ export function cancelNamedPatternSwitch() {
 }
 
 export type PatternArrangementEntry = { id: string; key: string; bars: number };
+export type PatternArrangementDraft = { entries: PatternArrangementEntry[]; loop: boolean };
+type NamedArrangement = PatternArrangementDraft & { name: string };
+const maxSavedArrangements = 24;
 
-export function readPatternArrangement() {
-  const saved = readSaved<unknown>("patternArrangement", []);
+function arrangementEntries(saved: unknown) {
   if (!Array.isArray(saved)) return [];
   const entries = new Map<string, PatternArrangementEntry>();
   for (const item of saved.slice(0, maxArrangementPatterns)) {
@@ -788,9 +790,15 @@ export function readPatternArrangement() {
   return [...entries.values()];
 }
 
-export function savePatternArrangement(entries: readonly PatternArrangementEntry[]) {
+export function readPatternArrangement(): PatternArrangementDraft {
+  const saved = readSaved<Partial<PatternArrangementDraft> | unknown[]>("patternArrangement", []);
+  if (Array.isArray(saved)) return { entries: arrangementEntries(saved), loop: false };
+  return { entries: arrangementEntries(saved.entries), loop: saved.loop === true };
+}
+
+export function savePatternArrangement(draft: PatternArrangementDraft) {
   try {
-    save("patternArrangement", entries);
+    save("patternArrangement", draft);
     return true;
   } catch (e) {
     notify(message(e));
@@ -798,14 +806,50 @@ export function savePatternArrangement(entries: readonly PatternArrangementEntry
   }
 }
 
-export async function playPatternArrangement(entries: readonly PatternArrangementEntry[]) {
+export function readNamedArrangements() {
+  const saved = readSaved<unknown>("namedArrangements", []);
+  const arrangements = new Map<string, NamedArrangement>();
+  if (!Array.isArray(saved)) return arrangements;
+  for (const item of saved.slice(0, maxSavedArrangements)) {
+    const name = item?.name;
+    if (typeof name !== "string" || !name || name !== name.trim() || name.length > patternNameLimit)
+      continue;
+    const key = name.toLowerCase();
+    if (!arrangements.has(key))
+      arrangements.set(key, { name, entries: arrangementEntries(item.entries), loop: item.loop === true });
+  }
+  return arrangements;
+}
+
+export function editNamedArrangement(action: "add" | "update" | "delete", name: string, draft: PatternArrangementDraft) {
+  try {
+    const library = readNamedArrangements();
+    const label = name.trim();
+    const key = label.toLowerCase();
+    const existing = library.get(key);
+    if (action === "add") {
+      if (!label || label.length > patternNameLimit) throw Error("Enter an arrangement name up to 48 characters");
+      if (existing) throw Error("That arrangement name is already saved");
+      if (library.size >= maxSavedArrangements) throw Error("Arrangement library is full (24 arrangements)");
+    } else if (!existing) throw Error("That saved arrangement is no longer available");
+    if (action === "delete") library.delete(key);
+    else library.set(key, { ...draft, name: existing?.name ?? label });
+    save("namedArrangements", [...library.values()]);
+    return true;
+  } catch (e) {
+    notify(message(e));
+    return false;
+  }
+}
+
+export async function playPatternArrangement(draft: PatternArrangementDraft, name = "Arrangement") {
   try {
     const library = readPatternLibrary();
-    await audio.playArrangement(entries.map(({ key, bars }) => {
+    await audio.playArrangement(draft.entries.map(({ key, bars }) => {
       const entry = library.get(key);
       if (!entry) throw Error("Remove missing patterns before playing the arrangement");
       return { ...entry, bars };
-    }));
+    }), name, draft.loop);
     refresh();
   } catch (e) {
     notify(message(e));

@@ -21,7 +21,10 @@ try {
     start.textContent = "Start audio fixture";
     start.onclick = () => {
       const engine = new WebAudioEngine();
-      window.beatLabFixture = engine.resumeAudio().then(() => engine);
+      window.beatLabFixture = Promise.all([
+        engine.ctx.setSinkId({ type: "none" }),
+        engine.resumeAudio(),
+      ]).then(() => engine);
     };
     document.body.prepend(start);
   });
@@ -378,6 +381,35 @@ try {
             downbeats.filter(({ kind }) => kind === "click").length !== 5 || engine.sequence ||
             !engine.metronome || engine.diagnostics.lateSteps !== lateBefore)
           throw Error("The arrangement disturbed the clock or continued outside its bars");
+        engine.stopMetronome();
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      events.length = 0;
+      const loopStart = engine.ctx.currentTime + 0.6;
+      try {
+        clock(loopStart - 0.29);
+        engine.epoch = loopStart - 1;
+        await engine.metronomeToggle();
+        clearInterval(engine.timer);
+        await engine.playArrangement([{ name: "Opening", pattern: outgoing, bars: 1 }], "Loop set", true);
+        for (let frame = -2; frame <= 40; frame++) {
+          clock(loopStart + frame / 10 + 0.002);
+          engine.pumpClock();
+          if (frame === 22) {
+            await engine.playArrangement([{ name: "Outro", pattern: incoming, bars: 1 }], "Encore");
+            if (engine.arrangementName !== "Loop set" || engine.queuedArrangementName !== "Encore")
+              throw Error("Queueing interrupted the playing arrangement");
+          }
+          if (frame === 30 && (engine.arrangementName !== "Encore" || engine.arrangementPosition !== 1))
+            throw Error("The queued arrangement did not take over on the next bar");
+        }
+        const downbeats = events.filter(({ step, kind, cancelled }) =>
+          step % 16 === 0 && kind !== "click" && !cancelled,
+        );
+        if (downbeats.map(({ step, kind }) => `${step}:${kind}`).join() !== "16:kick,32:kick,48:kick,64:hat" ||
+            Math.abs(downbeats[3].time - (loopStart + 2.96)) > 0.001 || engine.sequence || !engine.metronome)
+          throw Error("Looping or switching arrangements added or lost a downbeat");
         engine.stopMetronome();
       } finally {
         delete engine.ctx.currentTime;

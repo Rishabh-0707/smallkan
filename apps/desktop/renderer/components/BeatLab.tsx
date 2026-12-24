@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import type { PadRecordMode } from "../../../../packages/audio-engine/engine";
+import { PatternArrangement } from "./PatternArrangement";
 import {
   Drum,
   Grid3X3,
@@ -50,12 +51,14 @@ export function BeatLab() {
   const [patternName, setPatternName] = useState("");
   const [selectedPattern, selectPattern] = useState("");
   const [queuedPattern, setQueuedPattern] = useState(audio.queuedPatternName);
+  const [arrangementPosition, setArrangementPosition] = useState(audio.arrangementPosition);
   const selected = library.get(selectedPattern);
   useEffect(() => {
     const t = setInterval(() => {
       setStep(audio.step);
       setCountIn(audio.padCountInRemaining);
       setQueuedPattern(audio.queuedPatternName);
+      setArrangementPosition(audio.arrangementPosition);
     }, 40);
     return () => clearInterval(t);
   }, []);
@@ -183,7 +186,7 @@ export function BeatLab() {
                 Load selected
               </button>
               <button
-                disabled={!selected || !audio.sequence}
+                disabled={!selected || !audio.sequence || arrangementPosition !== null}
                 onClick={() => queueNamedPattern(selectedPattern)}
               >
                 Queue for next bar
@@ -277,6 +280,7 @@ export function BeatLab() {
           </div>
         </section>
       </div>
+      <PatternArrangement library={library} position={arrangementPosition} />
       <section className="panel sequencer">
         <div className="section-head">
           <h2>

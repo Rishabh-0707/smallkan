@@ -62,6 +62,14 @@ export async function exercise(page, desktop = null) {
   await page
     .getByText("That pattern name is already saved", { exact: true })
     .waitFor();
+  const arrangement = page.getByRole("region", { name: "Pattern arrangement" });
+  const addPattern = arrangement.getByLabel("Pattern to add");
+  await addPattern.selectOption({ label: "Opening groove" });
+  await arrangement.getByRole("button", { name: "Add to arrangement" }).click();
+  await addPattern.selectOption({ label: "Alternate groove" });
+  await arrangement.getByRole("button", { name: "Add to arrangement" }).click();
+  await arrangement.getByRole("button", { name: "Move entry 2 up" }).click();
+  await arrangement.getByLabel("Bars for entry 1").selectOption("2");
   await patternName.clear();
   await page.getByRole("button", { name: "Play pattern", exact: true }).focus();
   await page.keyboard.press("q");
@@ -133,6 +141,11 @@ export async function exercise(page, desktop = null) {
   assert.equal(await page.locator("section.deck-B h3").innerText(), "0");
   assert.equal(await page.locator("tbody tr").count(), 7);
   await page.getByTitle("Beat Lab", { exact: true }).click();
+  assert.equal(await arrangement.getByLabel("Bars for entry 1").inputValue(), "2");
+  await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).click();
+  await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Alternate groove" }).waitFor();
+  await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Opening groove" }).waitFor();
+  await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).waitFor();
   await patterns.selectOption({ label: "Alternate groove" });
   await loadNamed.click();
   assert.equal(await step.getAttribute("aria-pressed"), before);
@@ -150,6 +163,9 @@ export async function exercise(page, desktop = null) {
     await patterns.getByRole("option", { name: "Alternate groove" }).count(),
     0,
   );
+  assert(await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).isDisabled());
+  await arrangement.getByRole("button", { name: "Remove entry 1" }).click();
+  assert(await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).isEnabled());
   await page.getByTitle("DJ Academy", { exact: true }).click();
   await page.getByRole("button", { name: "Practice", exact: true }).click();
   await page.locator(".pads button").first().click();

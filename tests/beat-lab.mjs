@@ -9,14 +9,26 @@ try {
   await server.listen();
   browser = await chromium.launch();
   const page = await browser.newPage();
-  await page.goto(server.resolvedUrls.local[0]);
-  await page.getByText("Workspace ready", { exact: true }).waitFor();
-  await page.getByLabel("Play Deck A", { exact: true }).click();
-  await page.getByLabel("Pause Deck A", { exact: true }).click();
-  const result = await page.evaluate(async () => {
+  const fixtureUrl = new URL("beat-lab-fixture.html", server.resolvedUrls.local[0]).href;
+  await page.route(fixtureUrl, (route) => route.fulfill({
+    contentType: "text/html",
+    body: "<!doctype html><title>Beat Lab audio fixture</title><body></body>",
+  }));
+  await page.goto(fixtureUrl);
+  await page.evaluate(async () => {
     const { WebAudioEngine } = await import("/packages/audio-engine/engine.ts");
+    const start = document.createElement("button");
+    start.textContent = "Start audio fixture";
+    start.onclick = () => {
+      const engine = new WebAudioEngine();
+      window.beatLabFixture = engine.resumeAudio().then(() => engine);
+    };
+    document.body.prepend(start);
+  });
+  await page.getByRole("button", { name: "Start audio fixture" }).click();
+  const result = await page.evaluate(async () => {
     const { generate } = await import("/packages/beat-engine/pattern.ts");
-    const engine = new WebAudioEngine(),
+    const engine = await window.beatLabFixture,
       events = [];
     const original = engine.playBuffer;
     engine.playBuffer = function (buffer, time, level, group) {
@@ -334,6 +346,43 @@ try {
       }
       events.length = 0;
       engine.setTempo(240);
+      const chainStart = engine.ctx.currentTime + 0.6;
+      try {
+        clock(chainStart - 0.29);
+        engine.epoch = chainStart - 1;
+        await engine.metronomeToggle();
+        clearInterval(engine.timer);
+        const lateBefore = engine.diagnostics.lateSteps;
+        await engine.playArrangement([
+          { name: "Opening", pattern: outgoing, bars: 2 },
+          { name: "Middle", pattern: incoming, bars: 1 },
+          { name: "Opening again", pattern: outgoing, bars: 1 },
+        ]);
+        if (engine.arrangementPosition !== 0)
+          throw Error("The arrangement did not wait for the next bar");
+        for (let frame = -2; frame <= 40; frame++) {
+          clock(chainStart + frame / 10 + 0.002);
+          engine.pumpClock();
+          const expected = frame < 0 ? 0 : frame < 20 ? 1 : frame < 30 ? 2 : frame < 40 ? 3 : null;
+          if (engine.arrangementPosition !== expected)
+            throw Error("An arrangement entry played for the wrong number of bars");
+        }
+        const downbeats = events.filter(({ step, cancelled }) => step % 16 === 0 && step >= 16 && !cancelled);
+        const notes = downbeats.filter(({ kind }) => kind !== "click");
+        const expected = [[16, "kick", 0], [32, "kick", 1], [48, "hat", 1.96], [64, "kick", 3]];
+        if (notes.length !== expected.length || expected.some(([step, kind, offset], i) =>
+          notes[i].step !== step || notes[i].kind !== kind ||
+          Math.abs(notes[i].time - (chainStart + offset)) > 0.001
+        )) throw Error("Wrong pattern or audio time at an arrangement boundary");
+        if (events.some(({ kind, step }) => kind !== "click" && (step < 16 || step >= 80)) ||
+            downbeats.filter(({ kind }) => kind === "click").length !== 5 || engine.sequence ||
+            !engine.metronome || engine.diagnostics.lateSteps !== lateBefore)
+          throw Error("The arrangement disturbed the clock or continued outside its bars");
+        engine.stopMetronome();
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      events.length = 0;
       const p = generate("House", undefined, 64);
       p.rows = p.rows.map((row) => row.map(() => false));
       p.rows[0][63] = true;

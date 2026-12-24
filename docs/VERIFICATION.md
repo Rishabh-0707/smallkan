@@ -232,3 +232,7 @@ The browser and Electron workflows save two patterns, reject a duplicate name, a
 ## Bar-queued Beat Lab switching
 
 The audio-engine regression checks scheduled sources on both sides of the bar, including the incoming pattern's first step, swing and early microtiming. It covers replacing and cancelling a pending choice, the cancellation cutoff after an early hit, and pad recording on the new pattern. The browser and Electron workflows queue a saved pattern and verify continuous playback. A separate 30.2-second playback regression passed all 120 signal probes with zero late steps, clock stalls, or follower deadline misses.
+
+## Beat Lab pattern arrangement
+
+The audio-engine fixture verifies a four-bar arrangement with three entries and a repeated pattern. It checks the scheduled source times at each downbeat, including an early hit, and verifies that the metronome continues after the sequencer stops. The browser and Electron flows verify reordering, bar counts after reload, one-pass playback, and removal of a missing entry. A separate 30.2-second playback regression passed all 118 signal probes with zero late steps, clock stalls, or follower deadline misses.

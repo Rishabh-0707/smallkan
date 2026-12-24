@@ -252,3 +252,7 @@ The audio fixture checks gain and pan on scheduled sources, live changes while m
 ## Beat Lab track automation
 
 The audio fixture checks distinct volume and pan values on the next bar, an unaffected second track, and reset at the loop boundary. The stereo render verifies that pan automation moves a sample tail already ringing when the next bar starts. The browser and Electron flows add, update, and remove points, then reload two named arrangements with independent automation.
+
+## Linear track automation
+
+The stereo render measures intermediate gains and pan positions within a ramp and checks the held value before the loop resets. The existing Step render checks a change at the bar boundary. The browser and Electron flows verify that a legacy draft defaults to Step and that saved arrangements retain different transition modes.

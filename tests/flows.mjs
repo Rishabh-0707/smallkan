@@ -84,9 +84,11 @@ export async function exercise(page, desktop = null) {
   await layerPan.fill("-0.4");
   await arrangement.getByLabel("Track to edit").selectOption("0");
   const automation = arrangement.getByRole("group", { name: "Track automation" });
+  const transition = automation.getByLabel("Automation transition");
   await automation.getByLabel("Automation bar").fill("2");
   await automation.getByLabel("Automation value").fill("0.45");
   await automation.getByRole("button", { name: "Add point", exact: true }).click();
+  await transition.selectOption("linear");
   await automation.getByLabel("Automation control").selectOption("pan");
   await automation.getByLabel("Automation value").fill("-0.6");
   await automation.getByRole("button", { name: "Add point", exact: true }).click();
@@ -94,6 +96,7 @@ export async function exercise(page, desktop = null) {
   await arrangementName.fill("Loop set");
   await saveArrangement.click();
   await loopArrangement.uncheck();
+  await transition.selectOption("step");
   await automation.getByRole("button", { name: "Remove volume at bar 2" }).click();
   await automation.getByLabel("Automation value").fill("0.4");
   await automation.getByRole("button", { name: "Update point", exact: true }).click();
@@ -180,6 +183,7 @@ export async function exercise(page, desktop = null) {
   assert.equal(await arrangement.getByLabel("Bars for entry 1").inputValue(), "2");
   assert.equal(await arrangement.getByLabel("Volume track 1", { exact: true }).inputValue(), "1");
   assert.equal(await arrangement.getByLabel("Pan track 1", { exact: true }).inputValue(), "0");
+  assert.equal(await transition.inputValue(), "step");
   await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).click();
   await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Alternate groove" }).waitFor();
   await arrangement.locator('li[aria-current="step"]').filter({ hasText: "Opening groove" }).waitFor();
@@ -187,6 +191,7 @@ export async function exercise(page, desktop = null) {
   await savedArrangements.selectOption({ label: "Loop set" });
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   assert(await loopArrangement.isChecked());
+  assert.equal(await transition.inputValue(), "linear");
   await automation.getByRole("button", { name: "Bar 2 · Volume 45%" }).waitFor();
   await automation.getByRole("button", { name: "Bar 2 · Pan -60%" }).waitFor();
   await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
@@ -212,11 +217,13 @@ export async function exercise(page, desktop = null) {
   await savedArrangements.selectOption({ label: "Encore" });
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   await automation.getByRole("button", { name: "Bar 2 · Pan 40%" }).waitFor();
+  assert.equal(await transition.inputValue(), "step");
   assert.equal(await automation.getByRole("button", { name: "Bar 2 · Volume 45%" }).count(), 0);
   await savedArrangements.selectOption({ label: "Loop set" });
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   assert.equal(await layerVolume.inputValue(), "0.35");
   assert.equal(await layerPan.inputValue(), "0.5");
+  assert.equal(await transition.inputValue(), "linear");
   await loopArrangement.uncheck();
   await patterns.selectOption({ label: "Alternate groove" });
   await loadNamed.click();

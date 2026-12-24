@@ -227,7 +227,7 @@ export function PatternArrangement({
                   ...draft,
                   tracks: [
                     ...tracks,
-                    { entries: [], automation: [], ...normalizeArrangementTrackMix() },
+                    { entries: [], automation: [], automationMode: "step", ...normalizeArrangementTrackMix() },
                   ],
                 })
               )
@@ -413,11 +413,16 @@ export function PatternArrangement({
         <ArrangementAutomation
           key={trackIndex}
           points={tracks[trackIndex].automation}
+          mode={tracks[trackIndex].automationMode}
           bars={entries.reduce((total, entry) => total + entry.bars, 0)}
           disabled={playing}
           onChange={(automation) => updateDraft({
             ...draft,
             tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automation } : track),
+          })}
+          onModeChange={(automationMode) => updateDraft({
+            ...draft,
+            tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automationMode } : track),
           })}
         />
         <output aria-label="Arrangement status">

@@ -2,19 +2,24 @@ import { useState } from "react";
 import {
   maxArrangementAutomationPoints,
   type ArrangementAutomationControl,
+  type ArrangementAutomationMode,
   type ArrangementAutomationPoint,
 } from "../../../../packages/beat-engine/arrangement-automation";
 
 export function ArrangementAutomation({
   points,
+  mode,
   bars,
   disabled,
   onChange,
+  onModeChange,
 }: {
   points: ArrangementAutomationPoint[];
+  mode: ArrangementAutomationMode;
   bars: number;
   disabled: boolean;
   onChange: (points: ArrangementAutomationPoint[]) => void;
+  onModeChange: (mode: ArrangementAutomationMode) => void;
 }) {
   const [bar, setBar] = useState(1);
   const [control, setControl] =
@@ -47,6 +52,20 @@ export function ArrangementAutomation({
         </small>
       </p>
       <div className="row pattern-library-actions">
+        <label>
+          Transition
+          <select
+            aria-label="Automation transition"
+            value={mode}
+            disabled={disabled}
+            onChange={(event) =>
+              onModeChange(event.target.value === "linear" ? "linear" : "step")
+            }
+          >
+            <option value="step">Step</option>
+            <option value="linear">Linear ramp</option>
+          </select>
+        </label>
         <label>
           Bar
           <input

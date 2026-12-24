@@ -532,6 +532,42 @@ try {
         const before = peak(0, 45200, 47500), after = peak(1, 51000, 54500);
         if (before < 0.01 || after < 0.003 || peak(0, 51000, 54500) > after * 0.01)
           throw Error("The panner did not move an already sounding note at the bar boundary");
+
+        const sample = engine.samples[0];
+        const rate = sample.sampleRate;
+        const ramp = new OfflineAudioContext(2, Math.ceil(2.2 * rate), rate);
+        engine.ctx = ramp;
+        engine.bus = ramp.destination;
+        const rampLane = { ...lane, automationMode: "linear", automation: [
+          { bar: 1, control: "volume", value: 1 },
+          { bar: 1, control: "pan", value: -1 },
+          { bar: 2, control: "volume", value: 0.5 },
+          { bar: 2, control: "pan", value: 1 },
+        ] };
+        const run = { start: 0, length: 32, loop: true };
+        const firstFrame = Math.round(0.5 * rate);
+        const wrapFrame = Math.round(1.95 * rate);
+        engine.nextStep = 8;
+        original.call(engine, sample, firstFrame / rate, 1, engine.sequenceNodes, rampLane, run);
+        engine.nextStep = 31;
+        original.call(engine, sample, wrapFrame / rate, 1, engine.sequenceNodes, rampLane, run);
+        const result = await ramp.startRendering();
+        const [leftRamp, rightRamp] = [result.getChannelData(0), result.getChannelData(1)];
+        const dry = sample.getChannelData(0);
+        for (const [from, when] of [[firstFrame, 0.55], [firstFrame, 0.73], [wrapFrame, 1.98], [wrapFrame, 2.04]]) {
+          let energy = 0;
+          let error = 0;
+          for (let frame = Math.round(when * rate); frame < Math.round((when + 0.012) * rate); frame++) {
+            const barFraction = Math.min(1, (frame / rate) % 2);
+            const level = dry[frame - from] * 0.66 * (1 - barFraction / 2);
+            const angle = barFraction * Math.PI / 2;
+            energy += level ** 2;
+            error += (leftRamp[frame] - level * Math.cos(angle)) ** 2 +
+              (rightRamp[frame] - level * Math.sin(angle)) ** 2;
+          }
+          if (energy <= 0.001 || Math.sqrt(error / energy) > 0.015)
+            throw Error(`Rendered gain or pan ramp deviated at ${when}s (${Math.sqrt(error / energy)})`);
+        }
       } finally {
         engine.ctx = liveContext;
         engine.bus = liveBus;

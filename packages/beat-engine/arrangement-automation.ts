@@ -1,4 +1,5 @@
 export type ArrangementAutomationControl = "volume" | "pan";
+export type ArrangementAutomationMode = "step" | "linear";
 export type ArrangementAutomationPoint = {
   bar: number;
   control: ArrangementAutomationControl;
@@ -6,6 +7,12 @@ export type ArrangementAutomationPoint = {
 };
 
 export const maxArrangementAutomationPoints = 64;
+
+export function readArrangementAutomationMode(
+  value: unknown,
+): ArrangementAutomationMode {
+  return value === "linear" ? "linear" : "step";
+}
 
 export function readArrangementAutomation(saved: unknown, maxBar: number) {
   const points = new Map<string, ArrangementAutomationPoint>();
@@ -33,11 +40,24 @@ export function readArrangementAutomation(saved: unknown, maxBar: number) {
 export function arrangementAutomationAt(
   points: readonly ArrangementAutomationPoint[],
   bar: number,
+  mode: ArrangementAutomationMode = "step",
+  before = false,
 ) {
   const mix = { volume: 1, pan: 0 };
-  for (const { bar: start, control, value } of points) {
-    if (start > bar) break;
-    mix[control] = value;
+  for (const control of ["volume", "pan"] as const) {
+    let previous: ArrangementAutomationPoint | undefined;
+    for (const point of points) {
+      if (point.control !== control) continue;
+      if (point.bar > bar || (before && point.bar === bar)) {
+        if (mode === "linear" && previous) {
+          const fraction = (bar - previous.bar) / (point.bar - previous.bar);
+          mix[control] += (point.value - mix[control]) * fraction;
+        }
+        break;
+      }
+      previous = point;
+      mix[control] = point.value;
+    }
   }
   return mix;
 }

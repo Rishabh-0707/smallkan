@@ -26,7 +26,9 @@ import { midiRecordingTime } from "../beat-engine/midi-latency";
 import {
   arrangementAutomationAt,
   readArrangementAutomation,
+  readArrangementAutomationMode,
   type ArrangementAutomationControl,
+  type ArrangementAutomationMode,
   type ArrangementAutomationPoint,
 } from "../beat-engine/arrangement-automation";
 import { position, crossGains, type Region } from "./math";
@@ -60,6 +62,7 @@ export type ArrangementTrackMix = {
 export type ArrangementTrack = ArrangementTrackMix & {
   entries: readonly ArrangementPattern[];
   automation?: readonly ArrangementAutomationPoint[];
+  automationMode?: ArrangementAutomationMode;
 };
 export function normalizeArrangementTrackMix(mix?: Partial<ArrangementTrackMix> | null): ArrangementTrackMix {
   return {
@@ -74,6 +77,7 @@ type ArrangementLane = ArrangementTrackMix & {
   length: number;
   entries: PatternSwitch[];
   automation: ArrangementAutomationPoint[];
+  automationMode: ArrangementAutomationMode;
   audible: boolean;
 };
 type SequenceNote = {
@@ -1153,6 +1157,10 @@ export class WebAudioEngine implements AudioEngine {
       run.loop ? Infinity : run.start + run.length,
       run === this.arrangement ? this.pendingArrangement?.start ?? Infinity : Infinity,
     );
+    if (lane.automationMode === "linear") {
+      this.applyArrangementNoteRamps(note, run, lane, panner, cutoff, control, initial);
+      return;
+    }
     const start = Math.min(cutoff - 1, Math.max(
       note.step,
       soundingStepAt(Math.max(now, note.start), this.tempo, this.epoch),
@@ -1183,6 +1191,77 @@ export class WebAudioEngine implements AudioEngine {
       for (const key of controls)
         if (next[key] !== values[key]) params[key].setTargetAtTime(next[key], Math.max(now, time), 0.009);
       values = next;
+    }
+  }
+  private applyArrangementNoteRamps(
+    note: SequenceNote,
+    run: ArrangementRun,
+    lane: ArrangementLane,
+    panner: StereoPannerNode,
+    cutoff: number,
+    control: ArrangementAutomationControl | undefined,
+    initial: boolean,
+  ) {
+    const now = this.ctx.currentTime;
+    const anchor = Math.max(now, note.start);
+    const stepAtTime = (time: number) => ((time - this.epoch) * this.tempo) / 15;
+    const start = Math.min(cutoff, stepAtTime(anchor));
+    const end = Math.min(cutoff, stepAtTime(note.end));
+    const valuesAt = (step: number, before = false) => {
+      const elapsed = Math.max(0, step - run.start);
+      let local = elapsed % run.length;
+      if (before && local === 0 && elapsed > 0) local = run.length;
+      const mix = arrangementAutomationAt(lane.automation, local / 16 + 1, "linear", before && step > run.start);
+      return {
+        volume: lane.audible ? note.level * lane.volume * mix.volume : 0,
+        pan: lane.pan + mix.pan,
+      };
+    };
+    const params = { volume: note.amp.gain, pan: panner.pan };
+    const controls = control ? [control] : (["volume", "pan"] as const);
+    const output = (key: ArrangementAutomationControl, value: number) => key === "pan" ? clamp(value, -1, 1) : value;
+    // Keep a short dezipper for live fader moves on already sounding notes.
+    const settled = control && !initial && anchor === now && end > start
+      ? Math.min(end, stepAtTime(now + 0.009), (Math.floor(start / 16) + 1) * 16 - 0.000001)
+      : start;
+    let current = Math.max(start, settled);
+    let values = valuesAt(current, current === cutoff);
+    for (const key of controls) {
+      const param = params[key];
+      const value = output(key, values[key]);
+      if (initial) param.value = value;
+      else param.cancelAndHoldAtTime(now);
+      if (current > start) param.linearRampToValueAtTime(value, stepTime(current, this.tempo, this.epoch));
+      else param.setValueAtTime(value, anchor);
+    }
+    while (current < end) {
+      const boundary = (Math.floor(current / 16) + 1) * 16;
+      const nextStep = Math.min(boundary, end);
+      const atBoundary = nextStep === boundary;
+      const time = Math.max(anchor, stepTime(nextStep, this.tempo, this.epoch));
+      const next = valuesAt(nextStep, atBoundary);
+      for (const key of controls) {
+        const param = params[key];
+        if (key === "pan" && next.pan !== values.pan) {
+          // Preserve the slope until the pan reaches the stereo limits.
+          const edges = next.pan > values.pan ? [-1, 1] : [1, -1];
+          for (const edge of edges) {
+            const fraction = (edge - values.pan) / (next.pan - values.pan);
+            if (fraction > 0 && fraction < 1)
+              param.linearRampToValueAtTime(edge, stepTime(current + fraction * (nextStep - current), this.tempo, this.epoch));
+          }
+        }
+        param.linearRampToValueAtTime(output(key, next[key]), time);
+      }
+      current = nextStep;
+      values = next;
+      if (atBoundary && current < end) {
+        values = valuesAt(current);
+        for (const key of controls) {
+          const value = output(key, values[key]);
+          if (value !== output(key, next[key])) params[key].setValueAtTime(value, time);
+        }
+      }
     }
   }
   private updateArrangementAudibility(tracks: ArrangementLane[]) {
@@ -1241,7 +1320,7 @@ export class WebAudioEngine implements AudioEngine {
   async playArrangementTracks(tracks: readonly ArrangementTrack[], name: string, loop: boolean, savedKey?: string) {
     if (!tracks.length || tracks.length > maxArrangementTracks || !tracks.some((track) => track.entries.length))
       throw Error("Add 1 to 24 patterns to the arrangement");
-    const lanes = tracks.map(({ entries, automation, ...mix }, index): ArrangementLane => {
+    const lanes = tracks.map(({ entries, automation, automationMode, ...mix }, index): ArrangementLane => {
       if (entries.length > maxArrangementPatterns) throw Error("A track can hold up to 24 patterns");
       let length = 0;
       const switches = entries.map(({ name, pattern, bars }) => {
@@ -1254,6 +1333,7 @@ export class WebAudioEngine implements AudioEngine {
       return {
         index, length, entries: switches,
         automation: readArrangementAutomation(automation, Math.floor(length / 16)),
+        automationMode: readArrangementAutomationMode(automationMode),
         ...normalizeArrangementTrackMix(mix), audible: true,
       };
     });

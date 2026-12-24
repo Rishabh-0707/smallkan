@@ -34,7 +34,7 @@ try {
     const engine = await window.beatLabFixture,
       events = [];
     const original = engine.playBuffer;
-    engine.playBuffer = function (buffer, time, level, group, lane) {
+    engine.playBuffer = function (buffer, time, level, group, lane, run) {
       events.push({
         kind:
           buffer === this.samples[0]
@@ -48,7 +48,7 @@ try {
         lane: lane?.index,
       });
       const event = events.at(-1);
-      original.call(this, buffer, time, level, group, lane);
+      original.call(this, buffer, time, level, group, lane, run);
       const source = group ? [...group].at(-1) : [...this.scheduled].at(-1);
       if (lane) {
         const { amp, panner } = this.noteTags.get(source);
@@ -477,14 +477,51 @@ try {
         delete engine.ctx.currentTime;
       }
       events.length = 0;
+      const automationStart = engine.ctx.currentTime + 0.6;
+      try {
+        clock(automationStart - 0.29);
+        engine.epoch = automationStart - 1;
+        await engine.playArrangementTracks([
+          {
+            entries: [{ name: "Automated", pattern: outgoing, bars: 2 }],
+            muted: false, solo: false, volume: 0.5, pan: 0.25,
+            automation: [{ bar: 2, control: "pan", value: -0.75 }, { bar: 2, control: "volume", value: 0.4 }],
+          },
+          { entries: [{ name: "Steady", pattern: outgoing, bars: 2 }], muted: false, solo: false, volume: 1, pan: 0 },
+        ], "Automation", true);
+        clearInterval(engine.timer);
+        for (let frame = -2; frame <= 20; frame++) {
+          clock(automationStart + frame / 10 + 0.002);
+          engine.pumpClock();
+        }
+        const at = (step, lane) => events.find((event) => event.step === step && event.lane === lane && !event.cancelled);
+        for (const [step, volume, pan] of [[16, 0.5, 0.25], [32, 0.2, -0.5], [48, 0.5, 0.25]]) {
+          const note = at(step, 0);
+          const steady = at(step, 1);
+          if (!note || note.pan !== pan || Math.abs(note.gain - note.level * 0.66 * volume) > 0.000001 ||
+              !steady || steady.pan !== 0 || Math.abs(steady.gain - steady.level * 0.66) > 0.000001)
+            throw Error("Automation failed to apply by track, hold its value, or reset at the loop");
+        }
+        engine.stopSequence();
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      events.length = 0;
       const liveContext = engine.ctx;
       const liveBus = engine.bus;
       try {
-        const stereo = new OfflineAudioContext(2, 28800, 48000);
+        const stereo = new OfflineAudioContext(2, 60000, 48000);
         engine.ctx = stereo;
         engine.bus = stereo.destination;
         for (const [when, pan, volume] of [[0, -1, 1], [0.5, 1, 0.5]])
           original.call(engine, engine.samples[0], when, 1, undefined, { audible: true, volume, pan });
+        engine.epoch = 0;
+        engine.nextStep = 15;
+        const lane = { index: 0, audible: true, volume: 1, pan: 0, automation: [
+          { bar: 1, control: "pan", value: -1 },
+          { bar: 2, control: "pan", value: 1 },
+        ] };
+        original.call(engine, engine.samples[0], 0.94, 1, engine.sequenceNodes, lane, { start: 0, length: 32, loop: true });
         const rendered = await stereo.startRendering();
         const peak = (channel, start, end) => rendered.getChannelData(channel)
           .subarray(start, end).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
@@ -492,6 +529,9 @@ try {
         if (left < 0.01 || Math.abs(right / left - 0.5) > 0.001 ||
             peak(1, 0, 3500) > 0.00001 || peak(0, 24000, 27500) > 0.00001)
           throw Error("Rendered volume or stereo placement did not match the track controls");
+        const before = peak(0, 45200, 47500), after = peak(1, 51000, 54500);
+        if (before < 0.01 || after < 0.003 || peak(0, 51000, 54500) > after * 0.01)
+          throw Error("The panner did not move an already sounding note at the bar boundary");
       } finally {
         engine.ctx = liveContext;
         engine.bus = liveBus;

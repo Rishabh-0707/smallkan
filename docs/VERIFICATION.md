@@ -248,3 +248,7 @@ The audio fixture verifies that two tracks can schedule the same pad around a sh
 ## Beat Lab track volume and pan
 
 The audio fixture checks gain and pan on scheduled sources, live changes while muted, and the values used by the next hit. An offline stereo render verifies that hard-left and hard-right settings isolate their respective channels and that 50% volume halves the peak of the same hit. The browser and Electron workflows check older defaults, two independent named mixes, and saving a live adjustment for the playing arrangement.
+
+## Beat Lab track automation
+
+The audio fixture checks distinct volume and pan values on the next bar, an unaffected second track, and reset at the loop boundary. The stereo render verifies that pan automation moves a sample tail already ringing when the next bar starts. The browser and Electron flows add, update, and remove points, then reload two named arrangements with independent automation.

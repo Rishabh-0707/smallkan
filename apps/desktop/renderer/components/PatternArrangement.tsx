@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ArrangementAutomation } from "./ArrangementAutomation";
 import {
   maxArrangementBars,
   maxArrangementPatterns,
@@ -226,7 +227,7 @@ export function PatternArrangement({
                   ...draft,
                   tracks: [
                     ...tracks,
-                    { entries: [], ...normalizeArrangementTrackMix() },
+                    { entries: [], automation: [], ...normalizeArrangementTrackMix() },
                   ],
                 })
               )
@@ -409,6 +410,16 @@ export function PatternArrangement({
             ))}
           </ol>
         )}
+        <ArrangementAutomation
+          key={trackIndex}
+          points={tracks[trackIndex].automation}
+          bars={entries.reduce((total, entry) => total + entry.bars, 0)}
+          disabled={playing}
+          onChange={(automation) => updateDraft({
+            ...draft,
+            tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automation } : track),
+          })}
+        />
         <output aria-label="Arrangement status">
           {activeName
             ? position

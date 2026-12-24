@@ -19,6 +19,7 @@ import {
 } from "../../../../packages/beat-engine/pattern";
 import {
   audio,
+  cancelNamedPatternSwitch,
   command,
   editPatternLibrary,
   loadNamedPattern,
@@ -26,6 +27,7 @@ import {
   notify,
   patternNameLimit,
   preset,
+  queueNamedPattern,
   readPatternLibrary,
   refresh,
   restorePattern,
@@ -47,11 +49,13 @@ export function BeatLab() {
   const [library, setLibrary] = useState(readPatternLibrary);
   const [patternName, setPatternName] = useState("");
   const [selectedPattern, selectPattern] = useState("");
+  const [queuedPattern, setQueuedPattern] = useState(audio.queuedPatternName);
   const selected = library.get(selectedPattern);
   useEffect(() => {
     const t = setInterval(() => {
       setStep(audio.step);
       setCountIn(audio.padCountInRemaining);
+      setQueuedPattern(audio.queuedPatternName);
     }, 40);
     return () => clearInterval(t);
   }, []);
@@ -179,6 +183,12 @@ export function BeatLab() {
                 Load selected
               </button>
               <button
+                disabled={!selected || !audio.sequence}
+                onClick={() => queueNamedPattern(selectedPattern)}
+              >
+                Queue for next bar
+              </button>
+              <button
                 disabled={!selected}
                 onClick={() =>
                   selected && editPatternLibrary("update", selected.name)
@@ -198,6 +208,12 @@ export function BeatLab() {
                 Delete selected
               </button>
             </div>
+            {queuedPattern && (
+              <div className="row pattern-library-actions">
+                <output aria-label="Queued pattern">{queuedPattern}</output>
+                <button onClick={cancelNamedPatternSwitch}>Cancel switch</button>
+              </div>
+            )}
             <label>
               Pattern length
               <select

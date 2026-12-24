@@ -749,6 +749,26 @@ export function loadNamedPattern(key: string) {
   notify("Named pattern loaded");
 }
 
+export function queueNamedPattern(key: string) {
+  const entry = readPatternLibrary().get(key);
+  if (!entry) return notify("That saved pattern is no longer available");
+  try {
+    audio.queuePattern(entry.name, entry.pattern);
+    refresh();
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
+export function cancelNamedPatternSwitch() {
+  try {
+    audio.cancelPatternSwitch();
+    refresh();
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
 export async function retryTrack(t: Track) {
   try {
     await retryAnalysis(t, audio.ctx, upsert);

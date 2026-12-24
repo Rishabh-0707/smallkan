@@ -220,3 +220,7 @@ The browser workflow transfers pads and crossfader MIDI assignments between two 
 ## MIDI recording calibration
 
 Browser coverage samples eight simulated MIDI taps against scheduled metronome times and verifies a 50 ms offset, restoration after reload, and isolation from a second controller and mapping export. The Beat Lab audio-engine regression verifies that a delayed hit is written to the corrected earlier step while the monitor source starts at receipt. Tests cover duplicate taps, signed correction and bounds. Hardware timing remains a separate listening check.
+
+## Beat Lab MIDI aftertouch
+
+The browser and Electron workflows verify that polyphonic and channel pressure raise the stored velocity of a held pad and that release ends the pressure edit. The audio-engine regression checks input isolation, peak velocity, a single undo, and that pressure adds no new monitor hit. The native test uses virtual Core MIDI on macOS. Core MIDI reported zero input ports before the test, so physical-controller verification was unavailable.

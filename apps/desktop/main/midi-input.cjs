@@ -8,22 +8,24 @@ function createMidiInputs(send) {
   let inputs = [];
   let controllers = [];
   let windowStart = 0;
-  let notes = 0;
+  let messages = 0;
+  let pressures = 0;
 
-  function noteOn(controller, message) {
-    if (message.length !== 3) return;
+  function forwardMidi(controller, message) {
     const status = message[0] & 0xf0;
-    const number = message[1];
-    const value = message[2];
-    if (number < 0 || number > 127 || value < 0 || value > 127 ||
-        (status !== 0xb0 && (status !== 0x90 || value === 0))) return;
+    if (![0x80, 0x90, 0xa0, 0xb0, 0xd0].includes(status) ||
+        message.length !== (status === 0xd0 ? 2 : 3) ||
+        message.slice(1).some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 127))
+      return;
     const now = performance.now();
     if (now - windowStart >= 1000) {
       windowStart = now;
-      notes = 0;
+      messages = 0;
+      pressures = 0;
     }
-    if (notes++ < MAX_MESSAGES_PER_SECOND)
-      send({ type: status === 0xb0 ? "cc" : "note", controller, channel: message[0] & 0x0f, number, value });
+    const pressure = status === 0xa0 || status === 0xd0;
+    if (pressure ? pressures++ < 128 : messages++ < MAX_MESSAGES_PER_SECOND)
+      send({ type: "message", controller, data: message });
   }
 
   function closeInputs() {
@@ -65,7 +67,7 @@ function createMidiInputs(send) {
       const input = new Input();
       try {
         input.ignoreTypes(true, true, true);
-        input.on("message", (_delta, message) => noteOn(controller.id, message));
+        input.on("message", (_delta, message) => forwardMidi(controller.id, message));
         input.openPort(index, "Smallkan pads");
         inputs.push(input);
         controllers.push(controller);

@@ -2593,3 +2593,7 @@ Optional MIDI pickup gates learned absolute mixer CC until the hardware position
 ## Beat Lab MIDI recording calibration
 
 A selected MIDI controller can be calibrated with eight taps against the existing metronome. Save the bounded signed median locally per controller and subtract it from MIDI pad receipt time before recording quantization. Monitor at the actual receipt time. Mapping files exclude calibration so each controller can be calibrated on its own device.
+
+## Beat Lab MIDI aftertouch
+
+In Overdub and Replace, store the higher of the MIDI strike velocity and peak pressure for each recorded hit. Polyphonic aftertouch matches controller, channel and note. Channel pressure applies to held hits on that controller and channel. Release and disarm end pressure capture. Undo treats the strike and pressure as one edit, and saved patterns use their existing velocity field.

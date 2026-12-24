@@ -33,6 +33,16 @@ type PadEdit = {
   cells: { step: number; before: PadCell; after: PadCell }[];
   replacePass?: Set<number>;
 };
+export interface MidiPadSource {
+  port: string;
+  channel: number;
+  note: number;
+}
+type HeldPad = {
+  source: MidiPadSource;
+  edit: PadEdit;
+  cell: PadEdit["cells"][number];
+};
 function padCell(pattern: Pattern, voice: number, step: number): PadCell {
   return [
     pattern.rows[voice][step],
@@ -466,6 +476,7 @@ export class WebAudioEngine implements AudioEngine {
   private padRecordMode: PadRecordMode = "overdub";
   private replacedVoices = new Set<number>();
   private padEdits: PadEdit[] = [];
+  private heldPads = new Map<number, HeldPad>();
   private recordingStartStep: number | null = null;
   private monitored = new Map<string, number>();
   metronome = false;
@@ -847,7 +858,7 @@ export class WebAudioEngine implements AudioEngine {
     if (Number.isInteger(v) && this.samples[v])
       this.playBuffer(this.samples[v], when, level);
   }
-  async pad(v: number, velocity = 1, inputOffsetMs = 0) {
+  async pad(v: number, velocity = 1, inputOffsetMs = 0, midi?: MidiPadSource) {
     if (
       !Number.isInteger(v) ||
       v < 0 ||
@@ -858,6 +869,7 @@ export class WebAudioEngine implements AudioEngine {
     )
       return;
     if (this.ctx.state !== "running") await this.resumeAudio();
+    this.heldPads.delete(v);
     const now = this.ctx.currentTime;
     const recordTime = midiRecordingTime(now, inputOffsetMs);
     const countInComplete =
@@ -892,9 +904,14 @@ export class WebAudioEngine implements AudioEngine {
         if (before.some((value, i) => value !== after[i]))
           edit.cells.push({ step: index, before, after });
       }
-      if (edit.cells.length) {
-        this.padEdits.push(edit);
-        if (this.padEdits.length > 64) this.padEdits.shift();
+      if (edit.cells.length) this.rememberPadEdit(edit);
+      if (midi && !erasing) {
+        const cell = edit.cells.find((entry) => entry.step === step) ?? {
+          step,
+          before: padCell(this.pattern, v, step),
+          after: padCell(p, v, step),
+        };
+        this.heldPads.set(v, { source: midi, edit, cell });
       }
       this.cancelPadNotes(p, v, absolute);
       if (!erasing)
@@ -904,6 +921,62 @@ export class WebAudioEngine implements AudioEngine {
         );
       this.setPattern(p);
     }
+  }
+  private rememberPadEdit(edit: PadEdit) {
+    this.padEdits.push(edit);
+    if (this.padEdits.length > 64) this.padEdits.shift();
+  }
+  midiPadPressure(
+    port: string,
+    channel: number,
+    note: number | null,
+    pressure: number,
+  ) {
+    if (
+      !this.padRecording ||
+      !this.sequence ||
+      !Number.isFinite(pressure) ||
+      pressure <= 0 ||
+      pressure > 1
+    )
+      return false;
+    let pattern: Pattern | undefined;
+    for (const [voice, { source, edit, cell }] of this.heldPads) {
+      if (
+        source.port !== port ||
+        source.channel !== channel ||
+        (note !== null && source.note !== note) ||
+        pressure <= cell.after[1]
+      )
+        continue;
+      if (
+        !padCell(this.pattern, voice, cell.step).every(
+          (value, i) => value === cell.after[i],
+        )
+      ) {
+        this.heldPads.delete(voice);
+        continue;
+      }
+      pattern ??= normalizePattern(this.pattern);
+      if (!edit.cells.includes(cell)) {
+        if (!edit.cells.length) this.rememberPadEdit(edit);
+        edit.cells.push(cell);
+      }
+      cell.after = [true, pressure, cell.after[2]];
+      writePadCell(pattern, voice, cell.step, cell.after);
+    }
+    if (!pattern) return false;
+    this.setPattern(pattern);
+    return true;
+  }
+  releaseMidiPads(port: string, channel?: number, note?: number) {
+    for (const [voice, { source }] of this.heldPads)
+      if (
+        source.port === port &&
+        (channel === undefined || source.channel === channel) &&
+        (note === undefined || source.note === note)
+      )
+        this.heldPads.delete(voice);
   }
   private cancelPadNotes(
     pattern: Pattern,
@@ -936,6 +1009,7 @@ export class WebAudioEngine implements AudioEngine {
   undoPadRecording() {
     const edit = this.padEdits.pop();
     if (!edit) return;
+    this.heldPads.delete(edit.voice);
     const p = normalizePattern(this.pattern);
     for (const { step, before, after } of edit.cells) {
       if (padCell(p, edit.voice, step).every((value, i) => value === after[i]))
@@ -948,6 +1022,7 @@ export class WebAudioEngine implements AudioEngine {
   replacePattern(pattern: Pattern) {
     this.setPattern(pattern);
     this.padEdits = [];
+    this.heldPads.clear();
     this.replacedVoices = new Set();
   }
   get padCountInRemaining() {
@@ -967,6 +1042,7 @@ export class WebAudioEngine implements AudioEngine {
       throw Error("Start the pattern before recording pads");
     const hadCountIn = this.padCountInRemaining > 0;
     this.padRecording = on;
+    this.heldPads.clear();
     this.padRecordMode = mode;
     this.replacedVoices = new Set();
     this.recordingStartStep = null;

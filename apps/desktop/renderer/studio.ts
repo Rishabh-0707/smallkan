@@ -682,6 +682,73 @@ export function restorePattern() {
   } else notify("Save a pattern first");
 }
 
+export const patternNameLimit = 48;
+const patternLibraryLimit = 24;
+const patternLibraryKey = "patternLibrary";
+type SavedBeatPattern = { name: string; pattern: Pattern };
+
+export function readPatternLibrary() {
+  const saved = readSaved<unknown>(patternLibraryKey, []);
+  const library = new Map<string, SavedBeatPattern>();
+  if (Array.isArray(saved)) {
+    for (const entry of saved.slice(0, patternLibraryLimit)) {
+      if (
+        typeof entry?.name !== "string" ||
+        !entry.name.trim() ||
+        entry.name !== entry.name.trim() ||
+        entry.name.length > patternNameLimit ||
+        !validPattern(entry.pattern)
+      )
+        continue;
+      const key = entry.name.toLowerCase();
+      if (!library.has(key))
+        library.set(key, { name: entry.name, pattern: entry.pattern });
+    }
+  }
+  return library;
+}
+
+export function editPatternLibrary(
+  action: "add" | "update" | "delete",
+  name: string,
+) {
+  const library = readPatternLibrary();
+  name = name.trim();
+  const key = name.toLowerCase();
+  try {
+    if (action === "add") {
+      if (!name || name.length > patternNameLimit)
+        throw Error("Enter a pattern name up to 48 characters");
+      if (library.has(key)) throw Error("That pattern name is already saved");
+      if (library.size >= patternLibraryLimit)
+        throw Error("Pattern library is full (24 patterns)");
+      library.set(key, { name, pattern: audio.pattern });
+    } else {
+      const entry = library.get(key);
+      if (!entry) throw Error("That saved pattern is no longer available");
+      if (action === "delete") library.delete(key);
+      else library.set(key, { name: entry.name, pattern: audio.pattern });
+    }
+    save(patternLibraryKey, [...library.values()]);
+    notify(
+      action === "delete" ? "Named pattern deleted" : "Named pattern saved",
+    );
+    return true;
+  } catch (e) {
+    notify(message(e));
+    return false;
+  }
+}
+
+export function loadNamedPattern(key: string) {
+  const entry = readPatternLibrary().get(key);
+  if (!entry) return notify("That saved pattern is no longer available");
+  audio.setPadRecording(false);
+  audio.replacePattern(entry.pattern);
+  refresh();
+  notify("Named pattern loaded");
+}
+
 export async function retryTrack(t: Track) {
   try {
     await retryAnalysis(t, audio.ctx, upsert);

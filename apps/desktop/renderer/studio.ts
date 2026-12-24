@@ -10,6 +10,7 @@ import type {
   PreparationAction,
 } from "../../../packages/music-library/preparation-types";
 import { validateTempoChanges } from "../../../packages/audio-engine/grid";
+import { readArrangementAutomation, type ArrangementAutomationPoint } from "../../../packages/beat-engine/arrangement-automation";
 import { create } from "zustand";
 import {
   WebAudioEngine,
@@ -775,7 +776,10 @@ export function cancelNamedPatternSwitch() {
 }
 
 export type PatternArrangementEntry = { id: string; key: string; bars: number };
-export type PatternArrangementTrack = ArrangementTrackMix & { entries: PatternArrangementEntry[] };
+export type PatternArrangementTrack = ArrangementTrackMix & {
+  entries: PatternArrangementEntry[];
+  automation: ArrangementAutomationPoint[];
+};
 export type PatternArrangementDraft = { tracks: PatternArrangementTrack[]; loop: boolean };
 type NamedArrangement = PatternArrangementDraft & { name: string };
 const maxSavedArrangements = 24;
@@ -801,12 +805,16 @@ function arrangementDraft(saved: unknown): PatternArrangementDraft {
       loop: record.loop === true,
       tracks: record.tracks.slice(0, maxArrangementTracks).map((raw) => {
         const track = raw as Partial<PatternArrangementTrack> | null;
-        return { entries: arrangementEntries(track?.entries), ...normalizeArrangementTrackMix(track) };
+        return {
+          entries: arrangementEntries(track?.entries),
+          automation: readArrangementAutomation(track?.automation, maxArrangementBars * maxArrangementPatterns),
+          ...normalizeArrangementTrackMix(track),
+        };
       }),
     };
   }
   const entries = Array.isArray(saved) ? saved : record?.entries;
-  return { tracks: [{ entries: arrangementEntries(entries), ...normalizeArrangementTrackMix() }], loop: record?.loop === true };
+  return { tracks: [{ entries: arrangementEntries(entries), automation: [], ...normalizeArrangementTrackMix() }], loop: record?.loop === true };
 }
 
 export function readPatternArrangement(): PatternArrangementDraft {

@@ -260,3 +260,7 @@ The stereo render measures intermediate gains and pan positions within a ramp an
 ## Automation timeline
 
 The browser and Electron workflows drag points in the Volume and Pan lanes, reject a drop on an occupied bar, move a focused point with the arrow keys, and verify the moved bar positions and original values after reloading a named arrangement. The Beat Lab audio fixture continues to verify Step and Linear playback.
+
+## Direct timeline editing
+
+The browser and Electron flows click both lanes to add points, delete a volume point with the lane button and a pan point with the Delete key, and drag both controls vertically. They verify the changed values after saving and reloading the named arrangement and confirm that occupied destinations keep their points.

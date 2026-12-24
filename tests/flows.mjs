@@ -250,6 +250,39 @@ export async function exercise(page, desktop = null) {
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    await page.evaluate(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      window.midiCalibrationClicks = [];
+      window.restoreMidiCalibrationClicks = () => {
+        AudioBufferSourceNode.prototype.start = start;
+      };
+      AudioBufferSourceNode.prototype.start = function (when, ...args) {
+        window.midiCalibrationClicks.push(when);
+        return start.call(this, when, ...args);
+      };
+    });
+    await page.getByRole("button", { name: "Start metronome" }).click();
+    await page.waitForFunction(() => window.midiCalibrationClicks.length >= 2);
+    await page.getByRole("button", { name: "Calibrate MIDI latency" }).click();
+    await page.evaluate(() => {
+      window.restoreMidiCalibrationClicks();
+      const [first, second] = window.midiCalibrationClicks.slice(-2);
+      const period = second - first;
+      const clock = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "currentTime");
+      try {
+        for (let i = 0; i < 8; i++) {
+          Object.defineProperty(BaseAudioContext.prototype, "currentTime", {
+            configurable: true,
+            get: () => second + (i + 1) * period + 0.05,
+          });
+          window.testMidiInput.onmidimessage({ data: Uint8Array.from([0x93, 72, 95]) });
+        }
+      } finally {
+        Object.defineProperty(BaseAudioContext.prototype, "currentTime", clock);
+      }
+    });
+    await page.getByLabel("MIDI recording offset").filter({ hasText: "50 ms" }).waitFor();
+    await page.getByRole("button", { name: "Stop metronome" }).click();
     await page.getByLabel("MIDI target").selectOption({ label: "Crossfader" });
     await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
     await page.evaluate(() => {
@@ -283,6 +316,7 @@ export async function exercise(page, desktop = null) {
     const mappingFile = await downloaded;
     assert.equal(mappingFile.suggestedFilename(), "smallkan-midi-profile.json");
     await page.getByLabel("MIDI controller").selectOption({ label: "Other pads" });
+    await page.getByLabel("MIDI recording offset").filter({ hasText: /^0 ms$/ }).waitFor();
     await page.getByLabel("MIDI mapping").filter({ hasText: "Default note 51" }).waitFor();
     await page.getByLabel("MIDI mapping file").setInputFiles(await mappingFile.path());
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
@@ -346,6 +380,7 @@ export async function exercise(page, desktop = null) {
   await page.getByTitle("Beat Lab", { exact: true }).click();
   if (!desktop) {
     await page.getByLabel("MIDI controller").selectOption({ label: "Test pads" });
+    await page.getByLabel("MIDI recording offset").filter({ hasText: "50 ms" }).waitFor();
     await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
     await page.getByRole("button", { name: "Restore default MIDI mapping" }).click();

@@ -1,4 +1,5 @@
 import { voices } from "./pattern";
+import { normalizeMidiOffset } from "./midi-latency";
 
 export interface MidiPadBinding {
   channel: number;
@@ -11,6 +12,7 @@ export interface MidiController {
 export interface MidiControllerProfile extends MidiController {
   bindings: (MidiPadBinding | null)[];
   deckBindings: (MidiPadBinding | null)[];
+  inputOffsetMs: number;
 }
 export const MIDI_DECK_TARGETS = [
   { name: "Deck A Play", type: "play", id: "A" },
@@ -54,6 +56,7 @@ export function loadMidiProfiles(
       name: "Default",
       bindings: normalizeMidiPadMappings(legacy),
       deckBindings: normalizeMidiDeckMappings(null, []),
+      inputOffsetMs: 0,
     },
   ];
   if (!Array.isArray(saved)) return profiles;
@@ -73,12 +76,24 @@ export function loadMidiProfiles(
       bindings,
     );
     if (entry.id === "")
-      profiles[0] = { id: "", name: "Default", bindings, deckBindings };
+      profiles[0] = {
+        id: "",
+        name: "Default",
+        bindings,
+        deckBindings,
+        inputOffsetMs: 0,
+      };
     else if (
       profiles.length <= MIDI_PROFILE_LIMIT &&
       !profiles.some(({ id }) => id === entry.id)
     ) {
-      profiles.push({ id: entry.id, name: entry.name, bindings, deckBindings });
+      profiles.push({
+        id: entry.id,
+        name: entry.name,
+        bindings,
+        deckBindings,
+        inputOffsetMs: normalizeMidiOffset(entry.inputOffsetMs),
+      });
     }
   }
   return profiles;

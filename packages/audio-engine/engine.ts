@@ -22,6 +22,7 @@ import {
   type Pattern,
 } from "../beat-engine/pattern";
 import { synthesize } from "../beat-engine/sampler";
+import { midiRecordingTime } from "../beat-engine/midi-latency";
 import { position, crossGains, type Region } from "./math";
 export type ChannelControl =
   "low" | "mid" | "high" | "filter" | "volume" | "rate" | "echo" | "reverb";
@@ -846,7 +847,7 @@ export class WebAudioEngine implements AudioEngine {
     if (Number.isInteger(v) && this.samples[v])
       this.playBuffer(this.samples[v], when, level);
   }
-  async pad(v: number, velocity = 1) {
+  async pad(v: number, velocity = 1, inputOffsetMs = 0) {
     if (
       !Number.isInteger(v) ||
       v < 0 ||
@@ -858,14 +859,18 @@ export class WebAudioEngine implements AudioEngine {
       return;
     if (this.ctx.state !== "running") await this.resumeAudio();
     const now = this.ctx.currentTime;
-    const capturing =
-      this.padRecording && this.sequence && this.padCountInRemaining === 0;
+    const recordTime = midiRecordingTime(now, inputOffsetMs);
+    const countInComplete =
+      this.recordingStartStep === null ||
+      Math.min(recordTime, now) >=
+        stepTime(this.recordingStartStep, this.tempo, this.epoch);
+    const capturing = this.padRecording && this.sequence && countInComplete;
     const erasing = capturing && this.padRecordMode === "erase";
     if (!erasing)
       this.hit(v, now, (this.pattern.volumes[v] ?? 0.74) * velocity);
     if (capturing) {
       const absolute = quantizedStep(
-          now,
+          recordTime,
           this.tempo,
           this.epoch,
           this.pattern.swing ?? 0,

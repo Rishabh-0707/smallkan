@@ -91,6 +91,26 @@ try {
       events.length = 0;
       engine.setPattern({
         ...recording,
+        rows: recording.rows.map((r) => r.map(() => false)),
+      });
+      engine.epoch = engine.ctx.currentTime;
+      await engine.sequenceToggle();
+      engine.setPadRecording(true);
+      const arrival = engine.epoch + 0.23;
+      Object.defineProperty(engine.ctx, "currentTime", { configurable: true, value: arrival });
+      try {
+        await engine.pad(0, 0.5, 100);
+        if (!engine.pattern.rows[0][0] || engine.pattern.rows[0][1])
+          throw Error("MIDI compensation did not move the hit to the earlier step");
+        if (events.find((event) => event.kind === "kick")?.time !== arrival)
+          throw Error("MIDI compensation moved the live monitor hit");
+      } finally {
+        delete engine.ctx.currentTime;
+      }
+      engine.stopSequence();
+      events.length = 0;
+      engine.setPattern({
+        ...recording,
         rows: recording.rows.map((row) => row.map(() => false)),
       });
       engine.setTempo(240);

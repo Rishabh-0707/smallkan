@@ -303,3 +303,7 @@ Choose **Deck A** or **Deck B** Play, Cue or Sync from **MIDI target** and use *
 MIDI Learn also supports **Volume**, **Low/Mid/High EQ**, **Hot Cue 1–4** and **Loop** for each deck. Volume and EQ learn absolute 7-bit CC. EQ uses CC 64 for 0 dB and reaches −24 dB and +12 dB at the ends. Hot cues learn Note On and use the deck’s set-or-jump behavior. Loop learns Note On and toggles the deck’s selected loop length. These assignments stay in the selected controller profile.
 
 Enable **MIDI pickup** in the MIDI controls to prevent sudden jumps in deck volume, EQ, and crossfader position. Move the mapped fader or knob until it reaches or crosses the current software value, then it controls the mix. Changes made on screen or by another controller require pickup again. The setting is off by default and saves in the local app or browser profile.
+
+### MIDI input latency calibration
+
+Start the Beat Lab metronome, enable MIDI, and select a connected controller. Click **Calibrate MIDI latency**, then tap the controller once per click until eight taps register. Smallkan saves the median offset for that controller, bounded to ±150 ms. A positive offset moves recorded hits earlier before quantization. A negative offset moves them later. The estimate includes the audio output and your tapping timing. Live monitoring, keyboard pads, transport and mixer controls keep their timing. Use **Reset MIDI offset** to return to 0 ms. Importing and exporting mappings keeps calibration local to the controller.

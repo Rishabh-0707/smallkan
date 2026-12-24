@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AutomationTimeline } from "./AutomationTimeline";
 import {
   maxArrangementAutomationPoints,
   type ArrangementAutomationControl,
@@ -18,7 +19,7 @@ export function ArrangementAutomation({
   mode: ArrangementAutomationMode;
   bars: number;
   disabled: boolean;
-  onChange: (points: ArrangementAutomationPoint[]) => void;
+  onChange: (points: ArrangementAutomationPoint[]) => boolean;
   onModeChange: (mode: ArrangementAutomationMode) => void;
 }) {
   const [bar, setBar] = useState(1);
@@ -130,6 +131,24 @@ export function ArrangementAutomation({
           {existing ? "Update point" : "Add point"}
         </button>
       </div>
+      <AutomationTimeline
+        points={points}
+        bars={bars}
+        mode={mode}
+        disabled={disabled}
+        selected={existing}
+        onSelect={(point) => selectPoint(point.bar, point.control)}
+        onMove={(point, bar) => {
+          const moved = points.map((entry) =>
+            entry === point ? { ...entry, bar } : entry,
+          );
+          if (!onChange(moved.sort((a, b) => a.bar - b.bar))) return false;
+          setBar(bar);
+          setControl(point.control);
+          setValue(point.value);
+          return true;
+        }}
+      />
       {points.length > 0 && (
         <ul className="arrangement-list" aria-label="Automation points">
           {points.map((point) => (

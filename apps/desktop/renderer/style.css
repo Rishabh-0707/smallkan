@@ -1186,6 +1186,12 @@ footer b {
   font-size: 12px;
   color: #c5cec6;
 }
+.pattern-library-form {
+  padding: 0;
+}
+.pattern-library-actions {
+  flex-wrap: wrap;
+}
 .form-body label input,
 .modal-body label input {
   padding: 7px;

@@ -20,9 +20,13 @@ import {
 import {
   audio,
   command,
+  editPatternLibrary,
+  loadNamedPattern,
   note,
   notify,
+  patternNameLimit,
   preset,
+  readPatternLibrary,
   refresh,
   restorePattern,
   save,
@@ -40,6 +44,10 @@ export function BeatLab() {
     [editStep, setEditStep] = useState(0);
   const length = patternSteps(p),
     visibleBar = Math.min(bar, length / 16 - 1);
+  const [library, setLibrary] = useState(readPatternLibrary);
+  const [patternName, setPatternName] = useState("");
+  const [selectedPattern, selectPattern] = useState("");
+  const selected = library.get(selectedPattern);
   useEffect(() => {
     const t = setInterval(() => {
       setStep(audio.step);
@@ -119,6 +127,75 @@ export function BeatLab() {
               <button onClick={restorePattern}>
                 <FolderOpen />
                 Load
+              </button>
+            </div>
+            <form
+              className="form-body pattern-library-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editPatternLibrary("add", patternName)) return;
+                setLibrary(readPatternLibrary());
+                selectPattern(patternName.trim().toLowerCase());
+                setPatternName("");
+              }}
+            >
+              <label>
+                Pattern name
+                <input
+                  maxLength={patternNameLimit}
+                  value={patternName}
+                  onChange={(e) => setPatternName(e.target.value)}
+                />
+              </label>
+              <button disabled={!patternName.trim()}>
+                Save as named pattern
+              </button>
+            </form>
+            <label>
+              Named patterns
+              <select
+                aria-label="Named patterns"
+                value={selected ? selectedPattern : ""}
+                onFocus={() => setLibrary(readPatternLibrary())}
+                onChange={(e) => selectPattern(e.target.value)}
+              >
+                <option value="">Choose a pattern</option>
+                {[...library].map(([key, entry]) => (
+                  <option key={key} value={key}>
+                    {entry.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div
+              className="row pattern-library-actions"
+              role="group"
+              aria-label="Named pattern actions"
+            >
+              <button
+                disabled={!selected}
+                onClick={() => loadNamedPattern(selectedPattern)}
+              >
+                Load selected
+              </button>
+              <button
+                disabled={!selected}
+                onClick={() =>
+                  selected && editPatternLibrary("update", selected.name)
+                }
+              >
+                Update selected
+              </button>
+              <button
+                disabled={!selected}
+                onClick={() => {
+                  if (selected && editPatternLibrary("delete", selected.name)) {
+                    setLibrary(readPatternLibrary());
+                    selectPattern("");
+                  }
+                }}
+              >
+                Delete selected
               </button>
             </div>
             <label>

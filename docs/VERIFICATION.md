@@ -224,3 +224,7 @@ Browser coverage samples eight simulated MIDI taps against scheduled metronome t
 ## Beat Lab MIDI aftertouch
 
 The browser and Electron workflows verify that polyphonic and channel pressure raise the stored velocity of a held pad and that release ends the pressure edit. The audio-engine regression checks input isolation, peak velocity, a single undo, and that pressure adds no new monitor hit. The native test uses virtual Core MIDI on macOS. Core MIDI reported zero input ports before the test, so physical-controller verification was unavailable.
+
+## Named Beat Lab patterns
+
+The browser and Electron workflows save two patterns, reject a duplicate name, and load a named pattern during playback. They verify that the sequencer stays running, pad recording disarms, and the named library survives a reload. They also exercise updating and deleting a snapshot and verify that the quick slot can still be saved and loaded.

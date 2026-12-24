@@ -395,6 +395,7 @@ Features:
 - Mute and solo.
 - Pattern switching.
 - Pattern saving.
+  - The local pattern library stores up to 24 named snapshots alongside the quick slot. Loading a named pattern keeps the master clock running and disarms pad recording.
 - Master BPM synchronization.
 - Quantization.
 - Swing.

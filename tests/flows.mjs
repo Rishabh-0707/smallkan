@@ -45,9 +45,35 @@ export async function exercise(page, desktop = null) {
   await page.getByRole("button", { name: "Generate variation" }).click();
   await page.getByRole("button", { name: "Load", exact: true }).click();
   assert.notEqual(await step.getAttribute("aria-pressed"), before);
+  const patternName = page.getByLabel("Pattern name", { exact: true });
+  const patterns = page.getByLabel("Named patterns", { exact: true });
+  const saveNamed = page.getByRole("button", { name: "Save as named pattern" });
+  const loadNamed = page.getByRole("button", {
+    name: "Load selected",
+    exact: true,
+  });
+  await patternName.fill("Opening groove");
+  await saveNamed.click();
+  await step.click();
+  await patternName.fill("Alternate groove");
+  await saveNamed.click();
+  await patternName.fill("opening groove");
+  await saveNamed.click();
+  await page
+    .getByText("That pattern name is already saved", { exact: true })
+    .waitFor();
+  await patternName.clear();
+  await page.getByRole("button", { name: "Play pattern", exact: true }).focus();
   await page.keyboard.press("q");
   await page.getByRole("button", { name: "Play pattern" }).click();
+  await page.getByRole("button", { name: "Record pads", exact: true }).click();
+  await patterns.selectOption({ label: "Opening groove" });
+  await loadNamed.click();
+  assert.notEqual(await step.getAttribute("aria-pressed"), before);
   await page.getByRole("button", { name: "Stop pattern" }).waitFor();
+  await page
+    .getByRole("button", { name: "Record pads", exact: true })
+    .waitFor();
   await page.getByRole("button", { name: "Record", exact: true }).click();
   await page.waitForTimeout(700);
   const downloading = desktop
@@ -103,6 +129,24 @@ export async function exercise(page, desktop = null) {
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   assert.equal(await page.locator("section.deck-B h3").innerText(), "0");
   assert.equal(await page.locator("tbody tr").count(), 7);
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  await patterns.selectOption({ label: "Alternate groove" });
+  await loadNamed.click();
+  assert.equal(await step.getAttribute("aria-pressed"), before);
+  await step.click();
+  await page
+    .getByRole("button", { name: "Update selected", exact: true })
+    .click();
+  await step.click();
+  await loadNamed.click();
+  assert.notEqual(await step.getAttribute("aria-pressed"), before);
+  await page
+    .getByRole("button", { name: "Delete selected", exact: true })
+    .click();
+  assert.equal(
+    await patterns.getByRole("option", { name: "Alternate groove" }).count(),
+    0,
+  );
   await page.getByTitle("DJ Academy", { exact: true }).click();
   await page.getByRole("button", { name: "Practice", exact: true }).click();
   await page.locator(".pads button").first().click();

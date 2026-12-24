@@ -261,6 +261,21 @@ export async function exercise(page, desktop = null) {
       window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 127]) });
     });
     await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "1");
+    await page.getByLabel("MIDI pickup", { exact: true }).check();
+    await page.evaluate(() => {
+      window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 0]) });
+    });
+    assert.equal(await page.getByLabel("Crossfader", { exact: true }).inputValue(), "1");
+    await page.evaluate(() => {
+      for (const value of [127, 0])
+        window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, value]) });
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "0");
+    await page.getByLabel("MIDI pickup", { exact: true }).uncheck();
+    await page.evaluate(() => {
+      window.testMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 127]) });
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Crossfader"]').value === "1");
     await page.getByTitle("Beat Lab", { exact: true }).click();
     await page.getByLabel("MIDI target", { exact: true }).selectOption("15");
     const downloaded = page.waitForEvent("download");

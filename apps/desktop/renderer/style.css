@@ -1192,6 +1192,26 @@ footer b {
 .pattern-library-actions {
   flex-wrap: wrap;
 }
+.arrangement-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 24px;
+}
+.arrangement-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px;
+}
+.arrangement-list li[aria-current="step"] {
+  border-left: 2px solid var(--lime);
+}
+.arrangement-list strong {
+  min-width: 11em;
+  overflow-wrap: anywhere;
+}
 .form-body label input,
 .modal-body label input {
   padding: 7px;

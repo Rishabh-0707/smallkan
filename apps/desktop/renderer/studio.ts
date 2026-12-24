@@ -13,6 +13,8 @@ import { validateTempoChanges } from "../../../packages/audio-engine/grid";
 import { create } from "zustand";
 import {
   WebAudioEngine,
+  maxArrangementBars,
+  maxArrangementPatterns,
   type ChannelControl,
   type PadRecordMode,
   type MidiPadSource,
@@ -766,6 +768,54 @@ export function cancelNamedPatternSwitch() {
     refresh();
   } catch (e) {
     notify(message(e));
+  }
+}
+
+export type PatternArrangementEntry = { id: string; key: string; bars: number };
+
+export function readPatternArrangement() {
+  const saved = readSaved<unknown>("patternArrangement", []);
+  if (!Array.isArray(saved)) return [];
+  const entries = new Map<string, PatternArrangementEntry>();
+  for (const item of saved.slice(0, maxArrangementPatterns)) {
+    if (!item || typeof item !== "object") continue;
+    const { id, key, bars } = item as Partial<PatternArrangementEntry>;
+    if (typeof id === "string" && id.length > 0 && id.length <= 36 &&
+        typeof key === "string" && key.length > 0 && key.length <= patternNameLimit * 2 &&
+        typeof bars === "number" && Number.isInteger(bars) && bars >= 1 && bars <= maxArrangementBars)
+      entries.set(id, { id, key, bars });
+  }
+  return [...entries.values()];
+}
+
+export function savePatternArrangement(entries: readonly PatternArrangementEntry[]) {
+  try {
+    save("patternArrangement", entries);
+    return true;
+  } catch (e) {
+    notify(message(e));
+    return false;
+  }
+}
+
+export async function playPatternArrangement(entries: readonly PatternArrangementEntry[]) {
+  try {
+    const library = readPatternLibrary();
+    await audio.playArrangement(entries.map(({ key, bars }) => {
+      const entry = library.get(key);
+      if (!entry) throw Error("Remove missing patterns before playing the arrangement");
+      return { ...entry, bars };
+    }));
+    refresh();
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
+export function stopPatternArrangement() {
+  if (audio.arrangementPosition !== null) {
+    audio.stopSequence();
+    refresh();
   }
 }
 

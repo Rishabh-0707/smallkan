@@ -74,6 +74,11 @@ export async function exercise(page, desktop = null) {
   const arrangementName = arrangement.getByLabel("Arrangement name", { exact: true });
   const loopArrangement = arrangement.getByLabel("Loop on playback", { exact: true });
   const saveArrangement = arrangement.getByRole("button", { name: "Save as named arrangement", exact: true });
+  await arrangement.getByRole("button", { name: "Add track", exact: true }).click();
+  await addPattern.selectOption({ label: "Opening groove" });
+  await arrangement.getByRole("button", { name: "Add to arrangement" }).click();
+  await arrangement.getByRole("button", { name: "Mute track 2", exact: true }).click();
+  await arrangement.getByLabel("Track to edit").selectOption("0");
   await loopArrangement.check();
   await arrangementName.fill("Loop set");
   await saveArrangement.click();
@@ -148,8 +153,8 @@ export async function exercise(page, desktop = null) {
   await page.getByText("Already in your library", { exact: false }).waitFor();
   await page.evaluate(() => {
     const key = "smallkan.patternArrangement";
-    const { entries } = JSON.parse(localStorage.getItem(key));
-    localStorage.setItem(key, JSON.stringify(entries));
+    const { tracks } = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(tracks[0].entries));
   });
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
@@ -166,6 +171,13 @@ export async function exercise(page, desktop = null) {
   assert(await loopArrangement.isChecked());
   await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
   await arrangement.getByText(/Loop set · Playing entry/).waitFor();
+  const muteLayer = arrangement.getByRole("button", { name: "Mute track 2", exact: true });
+  const soloLayer = arrangement.getByRole("button", { name: "Solo track 2", exact: true });
+  assert.equal(await muteLayer.getAttribute("aria-pressed"), "true");
+  await muteLayer.click();
+  await soloLayer.click();
+  assert.equal(await muteLayer.getAttribute("aria-pressed"), "false");
+  assert.equal(await soloLayer.getAttribute("aria-pressed"), "true");
   await savedArrangements.selectOption({ label: "Encore" });
   await arrangement.getByRole("button", { name: "Queue saved arrangement", exact: true }).click();
   await arrangement.getByText(/Encore · Playing entry/).waitFor();

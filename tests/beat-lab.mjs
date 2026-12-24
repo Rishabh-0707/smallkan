@@ -51,12 +51,19 @@ try {
       original.call(this, buffer, time, level, group, lane);
       const source = group ? [...group].at(-1) : [...this.scheduled].at(-1);
       if (lane) {
-        const gain = this.noteTags.get(source).amp.gain;
+        const { amp, panner } = this.noteTags.get(source);
+        const gain = amp.gain;
         event.gain = gain.value;
+        event.pan = panner.pan.value;
         const target = gain.setTargetAtTime.bind(gain);
         gain.setTargetAtTime = (value, ...args) => {
           event.targetGain = value;
           return target(value, ...args);
+        };
+        const panTarget = panner.pan.setTargetAtTime.bind(panner.pan);
+        panner.pan.setTargetAtTime = (value, ...args) => {
+          event.targetPan = value;
+          return panTarget(value, ...args);
         };
       }
       const stop = source.stop.bind(source);
@@ -432,8 +439,8 @@ try {
         await engine.metronomeToggle();
         clearInterval(engine.timer);
         await engine.playArrangementTracks([
-          { entries: [{ name: "Dry", pattern: outgoing, bars: 1 }], muted: false, solo: false },
-          { entries: [{ name: "Early", pattern: { ...outgoing, microtiming: [-0.04, ...Array(15).fill(0)] }, bars: 2 }], muted: true, solo: false },
+          { entries: [{ name: "Dry", pattern: outgoing, bars: 1 }], muted: false, solo: false, volume: 0.5, pan: -0.75 },
+          { entries: [{ name: "Early", pattern: { ...outgoing, microtiming: [-0.04, ...Array(15).fill(0)] }, bars: 2 }], muted: true, solo: false, volume: 1, pan: 1 },
         ], "Layered", false);
         for (let i = -2; i <= 20; i++) {
           clock(layeredStart + i / 10 + 0.002);
@@ -441,7 +448,8 @@ try {
           if (i === -1) {
             const dry = events.find((e) => e.step === 16 && e.lane === 0 && !e.cancelled);
             const early = events.find((e) => e.step === 16 && e.lane === 1 && !e.cancelled);
-            if (!dry || !early || dry.gain <= 0 || early.gain !== 0 ||
+            if (!dry || !early || Math.abs(dry.gain - dry.level * 0.66 * 0.5) > 0.000001 ||
+                early.gain !== 0 || dry.pan !== -0.75 || early.pan !== 1 ||
                 Math.abs(dry.time - layeredStart) > 0.001 ||
                 Math.abs(early.time - (layeredStart - 0.04)) > 0.001)
               throw Error("Layered sources did not share a downbeat with independent timing and gain");
@@ -451,17 +459,43 @@ try {
               throw Error("Live solo did not isolate the selected layer");
             engine.setArrangementTrackMix(1, "muted", true);
             if (early.targetGain !== 0) throw Error("Muting a soloed track left it audible");
+            engine.setArrangementTrackMix(1, "volume", 0.25);
+            engine.setArrangementTrackMix(1, "pan", 0.5);
+            if (early.targetGain !== 0 || early.targetPan !== 0.5 || dry.targetPan !== undefined)
+              throw Error("Live adjustment changed the wrong source or bypassed mute");
             engine.setArrangementTrackMix(1, "muted", false);
+            if (Math.abs(early.targetGain - early.level * 0.66 * 0.25) > 0.000001)
+              throw Error("Unmuting did not restore the new volume");
           }
         }
         const lastBar = events.filter((e) => e.step === 32 && e.lane !== undefined);
-        if (lastBar.length !== 1 || lastBar[0].lane !== 1 || lastBar[0].gain <= 0 || engine.sequence || !engine.metronome)
+        if (lastBar.length !== 1 || lastBar[0].lane !== 1 || lastBar[0].pan !== 0.5 ||
+            Math.abs(lastBar[0].gain - lastBar[0].level * 0.66 * 0.25) > 0.000001 || engine.sequence || !engine.metronome)
           throw Error("The short track did not rest through the longer track's final bar");
         engine.stopMetronome();
       } finally {
         delete engine.ctx.currentTime;
       }
       events.length = 0;
+      const liveContext = engine.ctx;
+      const liveBus = engine.bus;
+      try {
+        const stereo = new OfflineAudioContext(2, 28800, 48000);
+        engine.ctx = stereo;
+        engine.bus = stereo.destination;
+        for (const [when, pan, volume] of [[0, -1, 1], [0.5, 1, 0.5]])
+          original.call(engine, engine.samples[0], when, 1, undefined, { audible: true, volume, pan });
+        const rendered = await stereo.startRendering();
+        const peak = (channel, start, end) => rendered.getChannelData(channel)
+          .subarray(start, end).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+        const left = peak(0, 0, 3500), right = peak(1, 24000, 27500);
+        if (left < 0.01 || Math.abs(right / left - 0.5) > 0.001 ||
+            peak(1, 0, 3500) > 0.00001 || peak(0, 24000, 27500) > 0.00001)
+          throw Error("Rendered volume or stereo placement did not match the track controls");
+      } finally {
+        engine.ctx = liveContext;
+        engine.bus = liveBus;
+      }
       const p = generate("House", undefined, 64);
       p.rows = p.rows.map((row) => row.map(() => false));
       p.rows[0][63] = true;

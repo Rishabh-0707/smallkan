@@ -1565,3 +1565,5 @@ Rows trace the supplied master specification, including requirements repeated ac
 | SK-INSTRUMENT-DELAY | Per-instrument microtiming | All | P1 | Audio-clock scheduling and normalized pattern | Verify early and late source timestamps and committed-hit preservation across edits | IMPLEMENTED | Signed ±50 ms offsets saved per voice. Pads and metronome keep their timing. |
 
 | SK-LIVE-SET-SOAK | Repeated live-set transition verification | All | P0 | Real audio engine and preloaded queue controller | Complete 35 audio-clock minutes with repeated gapless handoffs and 2/4-second fades | IMPLEMENTED | Unmuted Chromium passed 2,100.02 seconds and 174 transitions on built-in speakers. Earlier physical failures coincided with Bluetooth routing changes. Bluetooth qualification remains open. |
+
+| SK-MIDI-PICKUP | MIDI pickup for continuous mixer controls | All | P1 | Saved MIDI profiles and shared mixer commands | Verify mismatched input waits, crossing engages, and a software edit re-arms pickup | IMPLEMENTED | Optional global preference for learned volume, EQ, and crossfader absolute CC. |

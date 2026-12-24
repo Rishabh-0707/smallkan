@@ -2585,3 +2585,7 @@ Each controller profile saves deck volume and three-band EQ as absolute MIDI CC 
 ## Complete MIDI profile exchange
 
 Version 2 MIDI profile files include pad, deck and mixer assignments without controller identity. Import applies to the selected controller. Legacy version 1 files replace pad assignments while preserving deck and mixer mappings. Validate all assignments before saving and reject conflicts across pad and deck notes and within CC assignments.
+
+## MIDI pickup
+
+Optional MIDI pickup gates learned absolute mixer CC until the hardware position reaches or crosses the current software value. It covers deck volume, three-band EQ, and crossfader. A change from another control requires pickup again. The preference saves locally and defaults to off.

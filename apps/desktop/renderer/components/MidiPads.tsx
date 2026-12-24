@@ -14,8 +14,12 @@ import {
   type MidiPadBinding,
 } from "../../../../packages/beat-engine/midi-mapping";
 import { voices } from "../../../../packages/beat-engine/pattern";
+import {
+  midiPickup,
+  type MidiPickupState,
+} from "../../../../packages/beat-engine/midi-pickup";
 import { bounds } from "../../../../packages/audio-engine/engine";
-import { command, notify, readSaved, save } from "../studio";
+import { audio, command, notify, readSaved, save } from "../studio";
 
 type NativeMidiEvent =
   | {
@@ -42,6 +46,12 @@ export function MidiPads() {
   const [connecting, setConnecting] = useState(false);
   const [controllers, setControllers] = useState<MidiController[]>([]);
   const [nativeEnabled, setNativeEnabled] = useState(false);
+  const [pickup, setPickup] = useState(
+    () => readSaved<unknown>("midiPickup", false) === true,
+  );
+  const pickups = useRef(
+    new Map<number, { controller: string; state: MidiPickupState }>(),
+  );
   const [profiles, setProfiles] = useState(() =>
     loadMidiProfiles(
       readSaved<unknown>("midiControllerProfiles", null),
@@ -62,6 +72,7 @@ export function MidiPads() {
   function persistProfiles(next: MidiControllerProfile[]) {
     try {
       save("midiControllerProfiles", next);
+      pickups.current.clear();
       currentProfiles.current = next;
       setProfiles(next);
     } catch {
@@ -102,6 +113,30 @@ export function MidiPads() {
   function cancelLearn() {
     learnTarget.current = null;
     setLearning(false);
+  }
+  function updateControllers(connected: MidiController[]) {
+    for (const [index, entry] of pickups.current)
+      if (!connected.some(({ id }) => id === entry.controller))
+        pickups.current.delete(index);
+    setControllers(connected);
+  }
+  function acceptPosition(
+    controller: string,
+    index: number,
+    current: number,
+    position: number,
+    tolerance: number,
+  ) {
+    if (!pickup) return true;
+    const previous = pickups.current.get(index);
+    const state = midiPickup(
+      previous?.controller === controller ? previous.state : undefined,
+      current,
+      position,
+      tolerance,
+    );
+    pickups.current.set(index, { controller, state });
+    return state.captured;
   }
   const receiveMidi = useEffectEvent(
     (
@@ -150,7 +185,16 @@ export function MidiPads() {
       if (deckTarget) {
         switch (deckTarget.type) {
           case "cross":
-            void command({ type: "cross", value: value / 127 });
+            if (
+              acceptPosition(
+                controller,
+                index,
+                audio.cross,
+                value / 127,
+                1 / 127,
+              )
+            )
+              void command({ type: "cross", value: value / 127 });
             break;
           case "control": {
             const { id, control } = deckTarget;
@@ -163,7 +207,16 @@ export function MidiPads() {
                       ? (min * (64 - value)) / 64
                       : (max * (value - 64)) / 63,
                   );
-            void command({ type: "control", id, control, value: level });
+            if (
+              acceptPosition(
+                controller,
+                index,
+                audio.channels[id].settings[control],
+                level,
+                control === "volume" ? 1 / 127 : 0,
+              )
+            )
+              void command({ type: "control", id, control, value: level });
             break;
           }
           case "hot":
@@ -191,6 +244,7 @@ export function MidiPads() {
     const unavailable = () => {
       if (!active) return;
       cancelLearn();
+      updateControllers([]);
       notify("Native MIDI input is unavailable on this device");
       setNativeEnabled(false);
     };
@@ -204,7 +258,7 @@ export function MidiPads() {
           event.number,
           event.value,
         );
-      else if (event.type === "inputs") setControllers(event.controllers);
+      else if (event.type === "inputs") updateControllers(event.controllers);
       else unavailable();
     });
     void native.start().catch(unavailable);
@@ -247,7 +301,7 @@ export function MidiPads() {
             );
         };
       }
-      setControllers([...attached].map(describe));
+      updateControllers([...attached].map(describe));
     };
     access.addEventListener("statechange", syncInputs);
     syncInputs();
@@ -281,6 +335,7 @@ export function MidiPads() {
       <button
         disabled={connecting}
         onClick={async () => {
+          pickups.current.clear();
           if (native) {
             cancelLearn();
             setControllers([]);
@@ -309,6 +364,24 @@ export function MidiPads() {
       >
         {enabled ? "Disable MIDI pads" : "Enable MIDI pads"}
       </button>
+      <label>
+        <input
+          type="checkbox"
+          aria-label="MIDI pickup"
+          checked={pickup}
+          onChange={(event) => {
+            const next = event.target.checked;
+            try {
+              save("midiPickup", next);
+              pickups.current.clear();
+              setPickup(next);
+            } catch {
+              notify("Could not save MIDI pickup setting");
+            }
+          }}
+        />
+        MIDI pickup
+      </label>
       {enabled && (
         <output aria-label="MIDI inputs">
           {controllers.length} MIDI inputs

@@ -85,6 +85,9 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByLabel("Track to edit").selectOption("0");
   const automation = arrangement.getByRole("group", { name: "Track automation" });
   const transition = automation.getByLabel("Automation transition");
+  const undoAutomation = automation.getByRole("button", { name: "Undo automation", exact: true });
+  const redoAutomation = automation.getByRole("button", { name: "Redo automation", exact: true });
+  assert(await undoAutomation.isDisabled());
   await automation.getByLabel("Automation bar").fill("2");
   await automation.getByLabel("Automation value").fill("0.45");
   await automation.getByRole("button", { name: "Add point", exact: true }).click();
@@ -95,6 +98,7 @@ export async function exercise(page, desktop = null) {
   const timeline = automation.getByRole("group", { name: "Automation timeline" });
   const volumeLane = timeline.getByRole("group", { name: "Volume automation lane" });
   const panLane = timeline.getByRole("group", { name: "Pan automation lane" });
+  const volumeAtTwo = volumeLane.getByRole("button", { name: "Volume point at bar 2", exact: true });
   async function clickLane(lane, bar, fraction) {
     const surface = lane.locator(".automation-plot");
     await surface.scrollIntoViewIfNeeded();
@@ -122,15 +126,30 @@ export async function exercise(page, desktop = null) {
   assert(Math.abs(Number(await automationValue.inputValue()) - 0.5) <= 0.02);
   await dragPoint(volumeLane, "Volume point at bar 2", 3);
   await volumeLane.getByText("Volume already has a point at bar 3.", { exact: true }).waitFor();
-  await volumeLane.getByRole("button", { name: "Volume point at bar 2" }).waitFor();
+  await volumeAtTwo.press("ControlOrMeta+z");
+  await newVolume.waitFor({ state: "detached" });
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await newVolume.waitFor();
   await newVolume.click();
   await volumeLane.getByRole("button", { name: "Delete selected volume point" }).click();
+  await newVolume.waitFor({ state: "detached" });
+  await undoAutomation.click();
+  await newVolume.waitFor();
+  await newVolume.press("Control+y");
   await newVolume.waitFor({ state: "detached" });
   await dragPoint(volumeLane, "Volume point at bar 2", 1);
   assert.equal(await automationValue.inputValue(), "0.45");
   await dragPoint(volumeLane, "Volume point at bar 1", 1, -0.2);
   const editedVolume = Number(await automationValue.inputValue());
   assert(Math.abs(editedVolume - 0.65) <= 0.02);
+  const volumeAtOne = volumeLane.getByRole("button", { name: "Volume point at bar 1", exact: true });
+  await arrangement.getByLabel("Track to edit").selectOption("1");
+  assert(await undoAutomation.isDisabled());
+  await arrangement.getByLabel("Track to edit").selectOption("0");
+  await volumeAtOne.press("ControlOrMeta+z");
+  assert.equal(await automationValue.inputValue(), "0.45");
+  await redoAutomation.click();
+  assert.equal(Number(await automationValue.inputValue()), editedVolume);
   await clickLane(panLane, 1, 0.5);
   const newPan = panLane.getByRole("button", { name: "Pan point at bar 1", exact: true });
   await newPan.waitFor();
@@ -143,6 +162,10 @@ export async function exercise(page, desktop = null) {
   assert(Math.abs(editedPan + 0.3) <= 0.04);
   const movedPan = panLane.getByRole("button", { name: "Pan point at bar 3" });
   await movedPan.press("ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+z");
+  assert(await redoAutomation.isEnabled());
+  await movedPan.press("ArrowLeft");
+  assert(await redoAutomation.isDisabled());
   await panLane.getByRole("button", { name: "Pan point at bar 2" }).press("ArrowRight");
   assert.equal(await automation.getByLabel("Automation bar").inputValue(), "3");
   await loopArrangement.check();
@@ -244,6 +267,7 @@ export async function exercise(page, desktop = null) {
   await savedArrangements.selectOption({ label: "Loop set" });
   await arrangement.getByRole("button", { name: "Load selected arrangement", exact: true }).click();
   assert(await loopArrangement.isChecked());
+  assert(await undoAutomation.isDisabled() && await redoAutomation.isDisabled());
   assert.equal(await transition.inputValue(), "linear");
   const savedVolumePoint = `Bar 1 · Volume ${Math.round(editedVolume * 100)}%`;
   await automation.getByRole("button", { name: savedVolumePoint }).waitFor();

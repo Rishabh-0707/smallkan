@@ -397,7 +397,7 @@ Features:
 - Pattern saving.
   - The local pattern library stores up to 24 named snapshots alongside the quick slot. A named snapshot can load immediately or start at its first step on the next bar of the running master clock. Pad recording disarms when the new pattern takes over.
 - Pattern arrangement with up to four synchronized tracks, live volume, pan, mute and solo per track, optional looping, and live bar-aligned switching. Each track holds up to 24 entries of 1–16 bars and up to 64 volume and pan automation points. Each track saves Step or Linear ramp mode. Automation resets on each loop. The longest track determines the arrangement length. The local library holds up to 24 named arrangements with independent mixes and automation alongside the draft.
-- Automation timeline with separate volume and pan curves for the selected track. Users can add and delete points in either lane, edit bars and values by dragging or with arrow keys, and save the arrangement. Occupied destinations stay intact.
+- Automation timeline with separate volume and pan curves for the selected track. Users can add and delete points in either lane, edit bars and values by dragging or with arrow keys, and save the arrangement. Occupied destinations stay intact. Per-track undo and redo cover point edits, including a completed drag as one edit, through editor controls and keyboard shortcuts.
 - Master BPM synchronization.
 - Quantization.
 - Swing.

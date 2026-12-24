@@ -264,3 +264,7 @@ The browser and Electron workflows drag points in the Volume and Pan lanes, reje
 ## Direct timeline editing
 
 The browser and Electron flows click both lanes to add points, delete a volume point with the lane button and a pan point with the Delete key, and drag both controls vertically. They verify the changed values after saving and reloading the named arrangement and confirm that occupied destinations keep their points.
+
+## Automation undo and redo
+
+The browser and Electron flows undo and redo point creation, deletion, and a completed drag with editor buttons and keyboard shortcuts. They verify that a rejected drop creates no undo entry, that switching tracks keeps histories separate, that a new edit clears redo, and that loading a saved arrangement resets the history.

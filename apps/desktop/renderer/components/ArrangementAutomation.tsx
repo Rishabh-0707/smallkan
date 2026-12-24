@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AutomationTimeline } from "./AutomationTimeline";
 import {
   maxArrangementAutomationPoints,
@@ -7,21 +7,34 @@ import {
   type ArrangementAutomationPoint,
 } from "../../../../packages/beat-engine/arrangement-automation";
 
+export type AutomationChange = {
+  before: ArrangementAutomationPoint | null;
+  after: ArrangementAutomationPoint | null;
+};
+
 export function ArrangementAutomation({
   points,
   mode,
   bars,
   disabled,
-  onChange,
+  onEdit,
   onModeChange,
+  canUndo,
+  canRedo,
+  onReplay,
 }: {
   points: ArrangementAutomationPoint[];
   mode: ArrangementAutomationMode;
   bars: number;
   disabled: boolean;
-  onChange: (points: ArrangementAutomationPoint[]) => boolean;
+  onEdit: (change: AutomationChange) => boolean;
   onModeChange: (mode: ArrangementAutomationMode) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onReplay: (direction: "undo" | "redo") => AutomationChange | undefined;
 }) {
+  const editor = useRef<HTMLDivElement>(null);
+  const transferFocus = useRef<AutomationChange | null>(null);
   const [bar, setBar] = useState(1);
   const [control, setControl] =
     useState<ArrangementAutomationControl>("volume");
@@ -30,6 +43,37 @@ export function ArrangementAutomation({
     (point) => point.bar === bar && point.control === control,
   );
   const full = points.length >= maxArrangementAutomationPoints;
+
+  useLayoutEffect(() => {
+    const change = transferFocus.current;
+    if (!change) return;
+    transferFocus.current = null;
+    const point = change.after;
+    const marker =
+      point &&
+      editor.current?.querySelector<HTMLButtonElement>(
+        `.automation-${point.control} [data-bar="${point.bar}"]`,
+      );
+    (marker || editor.current)?.focus({ preventScroll: true });
+  }, [points]);
+
+  function showPoint(point: ArrangementAutomationPoint) {
+    setBar(point.bar);
+    setControl(point.control);
+    setValue(point.value);
+  }
+
+  function replay(direction: "undo" | "redo") {
+    if (disabled) return;
+    const change = onReplay(direction);
+    if (!change) return;
+    if (change.after) showPoint(change.after);
+    else if (change.before) {
+      const { bar, control } = change.before;
+      showPoint({ bar, control, value: control === "volume" ? 1 : 0 });
+    }
+    transferFocus.current = change;
+  }
 
   function selectPoint(
     nextBar: number,
@@ -45,8 +89,48 @@ export function ArrangementAutomation({
   }
 
   return (
-    <div role="group" aria-label="Track automation">
+    <div
+      role="group"
+      aria-label="Track automation"
+      tabIndex={-1}
+      ref={editor}
+      onKeyDown={(event) => {
+        if (
+          disabled ||
+          event.altKey ||
+          event.nativeEvent.isComposing ||
+          !(event.ctrlKey || event.metaKey) ||
+          (event.target instanceof HTMLElement &&
+            event.target.closest(
+              'input:not([type="range"]), textarea, [contenteditable="true"]',
+            ))
+        )
+          return;
+        const key = event.key.toLowerCase();
+        if (key !== "z" && !(event.ctrlKey && !event.shiftKey && key === "y"))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        replay(key === "y" || event.shiftKey ? "redo" : "undo");
+      }}
+    >
       <h3>Track automation</h3>
+      <div className="row">
+        <button
+          disabled={disabled || !canUndo}
+          aria-keyshortcuts="Control+Z Meta+Z"
+          onClick={() => replay("undo")}
+        >
+          Undo automation
+        </button>
+        <button
+          disabled={disabled || !canRedo}
+          aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+          onClick={() => replay("redo")}
+        >
+          Redo automation
+        </button>
+      </div>
       <p>
         <small>
           Volume points scale the track level. Pan points offset the track pan.
@@ -120,12 +204,7 @@ export function ArrangementAutomation({
             (full && !existing)
           }
           onClick={() =>
-            onChange(
-              [
-                ...points.filter((point) => point !== existing),
-                { bar, control, value },
-              ].sort((a, b) => a.bar - b.bar),
-            )
+            onEdit({ before: existing ?? null, after: { bar, control, value } })
           }
         >
           {existing ? "Update point" : "Add point"}
@@ -139,14 +218,8 @@ export function ArrangementAutomation({
         selected={existing}
         onSelect={(point) => selectPoint(point.bar, point.control)}
         onEdit={(previous, next) => {
-          const updated = points.filter((entry) => entry !== previous);
-          if (next) updated.push(next);
-          if (!onChange(updated.sort((a, b) => a.bar - b.bar))) return false;
-          if (next) {
-            setBar(next.bar);
-            setControl(next.control);
-            setValue(next.value);
-          }
+          if (!onEdit({ before: previous, after: next })) return false;
+          if (next) showPoint(next);
           return true;
         }}
       />
@@ -165,9 +238,7 @@ export function ArrangementAutomation({
               <button
                 disabled={disabled}
                 aria-label={`Remove ${point.control} at bar ${point.bar}`}
-                onClick={() =>
-                  onChange(points.filter((entry) => entry !== point))
-                }
+                onClick={() => onEdit({ before: point, after: null })}
               >
                 Remove
               </button>

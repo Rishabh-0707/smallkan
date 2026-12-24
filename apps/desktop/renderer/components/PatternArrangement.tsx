@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrangementAutomation } from "./ArrangementAutomation";
+import { ArrangementAutomation, type AutomationChange } from "./ArrangementAutomation";
 import {
   maxArrangementBars,
   maxArrangementPatterns,
@@ -22,6 +22,10 @@ import {
   type PatternArrangementEntry,
 } from "../studio";
 
+type TrackAutomationHistory = { undo: AutomationChange[]; redo: AutomationChange[] };
+const emptyAutomationHistory: TrackAutomationHistory = { undo: [], redo: [] };
+const automationHistoryLimit = 64;
+
 export function PatternArrangement({
   library,
   position,
@@ -38,6 +42,7 @@ export function PatternArrangement({
   const [name, setName] = useState("");
   const [savedKey, setSavedKey] = useState("");
   const [trackIndex, selectTrack] = useState(0);
+  const [automationHistory, setAutomationHistory] = useState<Record<number, TrackAutomationHistory>>({});
   const selectedArrangement = saved.get(savedKey);
   const { tracks, loop } = draft;
   const { entries } = tracks[trackIndex];
@@ -52,6 +57,7 @@ export function PatternArrangement({
     ),
   );
   const mixer = playing ? audio.arrangementMixer : tracks;
+  const history = automationHistory[trackIndex] ?? emptyAutomationHistory;
 
   function update(next: PatternArrangementEntry[]) {
     updateDraft({
@@ -66,6 +72,47 @@ export function PatternArrangement({
     setDraft(next);
     selectTrack(Math.min(trackIndex, next.tracks.length - 1));
     return true;
+  }
+  function applyAutomationChange({ before, after }: AutomationChange) {
+    if (
+      playing ||
+      (before && after && before.bar === after.bar &&
+        before.control === after.control && before.value === after.value)
+    )
+      return false;
+    const points = tracks[trackIndex].automation;
+    if (before && !points.includes(before)) return false;
+    const automation = points.filter((point) => point !== before);
+    if (after) {
+      if (automation.some((point) => point.bar === after.bar && point.control === after.control))
+        return false;
+      automation.push(after);
+    }
+    automation.sort((a, b) => a.bar - b.bar);
+    return updateDraft({
+      ...draft,
+      tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automation } : track),
+    });
+  }
+  function recordAutomationEdit(change: AutomationChange) {
+    if (!applyAutomationChange(change)) return false;
+    setAutomationHistory({
+      ...automationHistory,
+      [trackIndex]: { undo: [...history.undo, change].slice(-automationHistoryLimit), redo: [] },
+    });
+    return true;
+  }
+  function replayAutomationEdit(direction: "undo" | "redo") {
+    const change = history[direction].at(-1);
+    if (!change) return;
+    const edit = direction === "undo" ? { before: change.after, after: change.before } : change;
+    if (!applyAutomationChange(edit)) return;
+    const remaining = history[direction].slice(0, -1);
+    const next = direction === "undo"
+      ? { undo: remaining, redo: [...history.redo, change] }
+      : { undo: [...history.undo, change], redo: remaining };
+    setAutomationHistory({ ...automationHistory, [trackIndex]: next });
+    return edit;
   }
   function move(index: number, offset: number) {
     const next = [...entries];
@@ -157,11 +204,12 @@ export function PatternArrangement({
           <button
             disabled={!selectedArrangement || playing}
             onClick={() => {
-              if (selectedArrangement)
-                updateDraft({
+              if (
+                selectedArrangement && updateDraft({
                   tracks: selectedArrangement.tracks,
                   loop: selectedArrangement.loop,
-                });
+                })
+              ) setAutomationHistory({});
             }}
           >
             Load selected arrangement
@@ -238,12 +286,21 @@ export function PatternArrangement({
           </button>
           <button
             disabled={playing || trackIndex === 0}
-            onClick={() =>
-              updateDraft({
-                ...draft,
-                tracks: tracks.filter((_track, index) => index !== trackIndex),
-              })
-            }
+            onClick={() => {
+              if (
+                updateDraft({
+                  ...draft,
+                  tracks: tracks.filter((_track, index) => index !== trackIndex),
+                })
+              ) {
+                setAutomationHistory(Object.fromEntries(
+                  Object.entries(automationHistory).flatMap(([key, item]) => {
+                    const index = Number(key);
+                    return index === trackIndex ? [] : [[index > trackIndex ? index - 1 : index, item]];
+                  }),
+                ));
+              }
+            }}
           >
             Remove track
           </button>
@@ -416,10 +473,10 @@ export function PatternArrangement({
           mode={tracks[trackIndex].automationMode}
           bars={entries.reduce((total, entry) => total + entry.bars, 0)}
           disabled={playing}
-          onChange={(automation) => updateDraft({
-            ...draft,
-            tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automation } : track),
-          })}
+          onEdit={recordAutomationEdit}
+          canUndo={history.undo.length > 0}
+          canRedo={history.redo.length > 0}
+          onReplay={replayAutomationEdit}
           onModeChange={(automationMode) => updateDraft({
             ...draft,
             tracks: tracks.map((track, index) => index === trackIndex ? { ...track, automationMode } : track),

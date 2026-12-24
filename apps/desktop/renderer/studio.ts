@@ -16,6 +16,7 @@ import {
   maxArrangementBars,
   maxArrangementPatterns,
   maxArrangementTracks,
+  normalizeArrangementTrackMix,
   type ArrangementTrackMix,
   type ChannelControl,
   type PadRecordMode,
@@ -800,12 +801,12 @@ function arrangementDraft(saved: unknown): PatternArrangementDraft {
       loop: record.loop === true,
       tracks: record.tracks.slice(0, maxArrangementTracks).map((raw) => {
         const track = raw as Partial<PatternArrangementTrack> | null;
-        return { entries: arrangementEntries(track?.entries), muted: track?.muted === true, solo: track?.solo === true };
+        return { entries: arrangementEntries(track?.entries), ...normalizeArrangementTrackMix(track) };
       }),
     };
   }
   const entries = Array.isArray(saved) ? saved : record?.entries;
-  return { tracks: [{ entries: arrangementEntries(entries), muted: false, solo: false }], loop: record?.loop === true };
+  return { tracks: [{ entries: arrangementEntries(entries), ...normalizeArrangementTrackMix() }], loop: record?.loop === true };
 }
 
 export function readPatternArrangement(): PatternArrangementDraft {
@@ -858,28 +859,46 @@ export function editNamedArrangement(action: "add" | "update" | "delete", name: 
   }
 }
 
-export async function playPatternArrangement(draft: PatternArrangementDraft, name = "Arrangement") {
+export async function playPatternArrangement(draft: PatternArrangementDraft, name = "Arrangement", savedKey?: string) {
   try {
     const library = readPatternLibrary();
-    const tracks = draft.tracks.map(({ entries, muted, solo }) => ({
-      muted,
-      solo,
+    const tracks = draft.tracks.map(({ entries, ...mix }) => ({
+      ...mix,
       entries: entries.map(({ key, bars }) => {
         const entry = library.get(key);
         if (!entry) throw Error("Remove missing patterns before playing the arrangement");
         return { ...entry, bars };
       }),
     }));
-    await audio.playArrangementTracks(tracks, name, draft.loop);
+    await audio.playArrangementTracks(tracks, name, draft.loop, savedKey);
     refresh();
   } catch (e) {
     notify(message(e));
   }
 }
 
-export function changeArrangementTrackMix(index: number, control: keyof ArrangementTrackMix, on: boolean) {
-  audio.setArrangementTrackMix(index, control, on);
+export function changeArrangementTrackMix<K extends keyof ArrangementTrackMix>(index: number, control: K, value: ArrangementTrackMix[K]) {
+  audio.setArrangementTrackMix(index, control, value);
   refresh();
+}
+
+export function saveLiveArrangementMix(draft: PatternArrangementDraft) {
+  const key = audio.arrangementSavedKey;
+  const saved = key === undefined ? undefined : readNamedArrangements().get(key);
+  const base = saved ?? draft;
+  const live = audio.arrangementMixer;
+  if (!audio.arrangementName || (key !== undefined && !saved) || live.length !== base.tracks.length) {
+    notify("The playing arrangement no longer matches its saved tracks");
+    return;
+  }
+  const next = {
+    ...base,
+    tracks: base.tracks.map((track, index) => ({ ...track, volume: live[index].volume, pan: live[index].pan })),
+  };
+  const success = saved ? editNamedArrangement("update", saved.name, next) : savePatternArrangement(next);
+  if (!success) return;
+  notify("Track volume and pan saved");
+  return { draft: saved ? draft : next, saved: readNamedArrangements() };
 }
 
 export function stopPatternArrangement() {

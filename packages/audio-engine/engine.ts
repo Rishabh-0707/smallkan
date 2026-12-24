@@ -45,8 +45,21 @@ type HeldPad = {
 };
 type PatternSwitch = { name: string; pattern: Pattern; step: number };
 export type ArrangementPattern = { name: string; pattern: Pattern; bars: number };
-export type ArrangementTrackMix = { muted: boolean; solo: boolean };
+export type ArrangementTrackMix = {
+  muted: boolean;
+  solo: boolean;
+  volume: number;
+  pan: number;
+};
 export type ArrangementTrack = ArrangementTrackMix & { entries: readonly ArrangementPattern[] };
+export function normalizeArrangementTrackMix(mix?: Partial<ArrangementTrackMix> | null): ArrangementTrackMix {
+  return {
+    muted: mix?.muted === true,
+    solo: mix?.solo === true,
+    volume: typeof mix?.volume === "number" && Number.isFinite(mix.volume) ? clamp(mix.volume, 0, 1) : 1,
+    pan: typeof mix?.pan === "number" && Number.isFinite(mix.pan) ? clamp(mix.pan, -1, 1) : 0,
+  };
+}
 type ArrangementLane = ArrangementTrackMix & {
   index: number;
   length: number;
@@ -55,6 +68,7 @@ type ArrangementLane = ArrangementTrackMix & {
 };
 type ArrangementRun = {
   name: string;
+  savedKey?: string;
   start: number;
   length: number;
   loop: boolean;
@@ -517,7 +531,7 @@ export class WebAudioEngine implements AudioEngine {
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
   private noteTags = new WeakMap<
     AudioBufferSourceNode,
-    { voice: number; step: number; key: string; lane?: ArrangementLane; amp: GainNode; level: number }
+    { voice: number; step: number; key: string; lane?: ArrangementLane; amp: GainNode; panner?: StereoPannerNode; level: number }
   >();
   private clicks: AudioBuffer[] = [];
   private tickTimes = new Map<number, number>();
@@ -862,21 +876,27 @@ export class WebAudioEngine implements AudioEngine {
       amp = this.ctx.createGain();
     src.buffer = buffer;
     const gain = clamp(level, 0, 1) * 0.66;
-    amp.gain.value = lane?.audible === false ? 0 : gain;
-    src.connect(amp).connect(this.bus);
+    const panner = lane ? this.ctx.createStereoPanner() : undefined;
+    amp.gain.value = lane?.audible === false ? 0 : gain * (lane?.volume ?? 1);
+    src.connect(amp);
+    if (lane && panner) {
+      panner.pan.value = lane.pan;
+      amp.connect(panner).connect(this.bus);
+    } else amp.connect(this.bus);
     this.scheduled.add(src);
     group?.add(src);
     this.startTimes.set(src, when);
     if (group === this.sequenceNodes) {
       this.nominalTimes.set(src, this.nextTime);
       const voice = this.samples.indexOf(buffer);
-      this.noteTags.set(src, { voice, step: this.nextStep, key: this.noteKey(voice, lane), lane, amp, level: gain });
+      this.noteTags.set(src, { voice, step: this.nextStep, key: this.noteKey(voice, lane), lane, amp, panner, level: gain });
     }
     src.onended = () => {
       this.scheduled.delete(src);
       group?.delete(src);
       src.disconnect();
       amp.disconnect();
+      panner?.disconnect();
     };
     src.start(when);
   }
@@ -1074,23 +1094,28 @@ export class WebAudioEngine implements AudioEngine {
   get arrangementName() {
     return this.arrangement?.name ?? null;
   }
+  get arrangementSavedKey() {
+    return this.arrangement?.savedKey;
+  }
   get queuedArrangementName() {
     return this.pendingArrangement?.name ?? null;
   }
   get arrangementMixer(): readonly ArrangementTrackMix[] {
     return (this.arrangement ?? this.pendingArrangement)?.tracks ?? [];
   }
-  setArrangementTrackMix(index: number, control: keyof ArrangementTrackMix, on: boolean) {
+  setArrangementTrackMix<K extends keyof ArrangementTrackMix>(index: number, control: K, value: ArrangementTrackMix[K]) {
     this.applyDuePatternSwitch();
     const run = this.arrangement ?? this.pendingArrangement;
     const lane = run?.tracks[index];
     if (!run || !lane) return;
-    lane[control] = on;
-    this.updateArrangementAudibility(run.tracks);
+    Object.assign(lane, normalizeArrangementTrackMix({ ...lane, [control]: value }));
+    const allTracks = control === "muted" || control === "solo";
+    if (allTracks) this.updateArrangementAudibility(run.tracks);
     for (const source of this.sequenceNodes) {
       const tag = this.noteTags.get(source);
-      if (tag?.lane && run.tracks.includes(tag.lane))
-        smooth(tag.amp.gain, tag.lane.audible ? tag.level : 0, this.ctx);
+      if (!tag?.lane || (allTracks ? !run.tracks.includes(tag.lane) : tag.lane !== lane)) continue;
+      if (control === "pan" && tag.panner) smooth(tag.panner.pan, lane.pan, this.ctx);
+      else smooth(tag.amp.gain, tag.lane.audible ? tag.level * tag.lane.volume : 0, this.ctx);
     }
   }
   private updateArrangementAudibility(tracks: ArrangementLane[]) {
@@ -1144,12 +1169,12 @@ export class WebAudioEngine implements AudioEngine {
     name = "Arrangement",
     loop = false,
   ) {
-    await this.playArrangementTracks([{ entries, muted: false, solo: false }], name, loop);
+    await this.playArrangementTracks([{ entries, ...normalizeArrangementTrackMix() }], name, loop);
   }
-  async playArrangementTracks(tracks: readonly ArrangementTrack[], name: string, loop: boolean) {
+  async playArrangementTracks(tracks: readonly ArrangementTrack[], name: string, loop: boolean, savedKey?: string) {
     if (!tracks.length || tracks.length > maxArrangementTracks || !tracks.some((track) => track.entries.length))
       throw Error("Add 1 to 24 patterns to the arrangement");
-    const lanes = tracks.map(({ entries, muted, solo }, index): ArrangementLane => {
+    const lanes = tracks.map(({ entries, ...mix }, index): ArrangementLane => {
       if (entries.length > maxArrangementPatterns) throw Error("A track can hold up to 24 patterns");
       let length = 0;
       const switches = entries.map(({ name, pattern, bars }) => {
@@ -1159,7 +1184,7 @@ export class WebAudioEngine implements AudioEngine {
         length += bars * 16;
         return { name, pattern: normalizePattern(pattern), step };
       });
-      return { index, length, entries: switches, muted, solo, audible: true };
+      return { index, length, entries: switches, ...normalizeArrangementTrackMix(mix), audible: true };
     });
     this.updateArrangementAudibility(lanes);
     if (this.ctx.state !== "running") await this.resumeAudio();
@@ -1171,6 +1196,7 @@ export class WebAudioEngine implements AudioEngine {
     this.patternSwitches = [];
     this.pendingArrangement = {
       name,
+      savedKey,
       start,
       length: Math.max(...lanes.map((lane) => lane.length)),
       loop,

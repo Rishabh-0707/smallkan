@@ -3,6 +3,8 @@ import {
   maxArrangementBars,
   maxArrangementPatterns,
   maxArrangementTracks,
+  normalizeArrangementTrackMix,
+  type ArrangementTrackMix,
 } from "../../../../packages/audio-engine/engine";
 import {
   audio,
@@ -14,6 +16,7 @@ import {
   readPatternArrangement,
   readPatternLibrary,
   savePatternArrangement,
+  saveLiveArrangementMix,
   stopPatternArrangement,
   type PatternArrangementEntry,
 } from "../studio";
@@ -68,6 +71,20 @@ export function PatternArrangement({
     const [entry] = next.splice(index, 1);
     next.splice(index + offset, 0, entry);
     update(next);
+  }
+  function updateMix<K extends keyof ArrangementTrackMix>(
+    index: number,
+    control: K,
+    value: ArrangementTrackMix[K],
+  ) {
+    if (playing) changeArrangementTrackMix(index, control, value);
+    else
+      updateDraft({
+        ...draft,
+        tracks: tracks.map((track, i) =>
+          i === index ? { ...track, [control]: value } : track,
+        ),
+      });
   }
 
   return (
@@ -155,6 +172,7 @@ export function PatternArrangement({
                 void playPatternArrangement(
                   selectedArrangement,
                   selectedArrangement.name,
+                  savedKey,
                 );
             }}
           >
@@ -208,7 +226,7 @@ export function PatternArrangement({
                   ...draft,
                   tracks: [
                     ...tracks,
-                    { entries: [], muted: false, solo: false },
+                    { entries: [], ...normalizeArrangementTrackMix() },
                   ],
                 })
               )
@@ -235,31 +253,64 @@ export function PatternArrangement({
           aria-label="Arrangement track mixer"
         >
           {mixer.map((track, index) => (
-            <div className="row" key={index}>
+            <div className="row pattern-library-actions" key={index}>
               <b>Track {index + 1}</b>
+              <label>
+                Volume {Math.round(track.volume * 100)}%
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={track.volume}
+                  aria-label={`Volume track ${index + 1}`}
+                  onChange={(event) =>
+                    updateMix(index, "volume", event.target.valueAsNumber)
+                  }
+                />
+              </label>
+              <label>
+                Pan{" "}
+                {track.pan === 0
+                  ? "Center"
+                  : `${Math.round(Math.abs(track.pan) * 100)}% ${track.pan < 0 ? "left" : "right"}`}
+                <input
+                  type="range"
+                  min="-1"
+                  max="1"
+                  step="0.01"
+                  value={track.pan}
+                  aria-label={`Pan track ${index + 1}`}
+                  onChange={(event) =>
+                    updateMix(index, "pan", event.target.valueAsNumber)
+                  }
+                />
+              </label>
               {(["muted", "solo"] as const).map((control) => (
                 <button
                   key={control}
                   aria-label={`${control === "muted" ? "Mute" : "Solo"} track ${index + 1}`}
                   aria-pressed={track[control]}
                   className={track[control] ? "selected" : ""}
-                  onClick={() => {
-                    const on = !track[control];
-                    if (playing) changeArrangementTrackMix(index, control, on);
-                    else
-                      updateDraft({
-                        ...draft,
-                        tracks: tracks.map((item, i) =>
-                          i === index ? { ...item, [control]: on } : item,
-                        ),
-                      });
-                  }}
+                  onClick={() => updateMix(index, control, !track[control])}
                 >
                   {control === "muted" ? "Mute" : "Solo"}
                 </button>
               ))}
             </div>
           ))}
+          {activeName && (
+            <button
+              onClick={() => {
+                const result = saveLiveArrangementMix(draft);
+                if (!result) return;
+                setDraft(result.draft);
+                setSaved(result.saved);
+              }}
+            >
+              Save live volume and pan
+            </button>
+          )}
         </div>
         <div className="row pattern-library-actions">
           <select

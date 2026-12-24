@@ -244,3 +244,7 @@ The Beat Lab fixture uses Chromium's silent output sink to verify repeated downb
 ## Multitrack Beat Lab arrangements
 
 The audio fixture verifies that two tracks can schedule the same pad around a shared downbeat, including an independent early offset. It checks source gains when muting and soloing, verifies that the shorter track rests while the longer track continues, and confirms that the metronome continues when the arrangement ends. The browser and Electron flows cover restoring a single-track draft, saving a layered arrangement, restoring saved mute, and changing mute and solo during playback.
+
+## Beat Lab track volume and pan
+
+The audio fixture checks gain and pan on scheduled sources, live changes while muted, and the values used by the next hit. An offline stereo render verifies that hard-left and hard-right settings isolate their respective channels and that 50% volume halves the peak of the same hit. The browser and Electron workflows check older defaults, two independent named mixes, and saving a live adjustment for the playing arrangement.

@@ -25,16 +25,10 @@ import {
   type MidiPickupState,
 } from "../../../../packages/beat-engine/midi-pickup";
 import { bounds } from "../../../../packages/audio-engine/engine";
-import { audio, command, notify, readSaved, save } from "../studio";
+import { audio, command, notify, readSaved, refresh, save } from "../studio";
 
 type NativeMidiEvent =
-  | {
-      type: "note" | "cc";
-      controller: string;
-      channel: number;
-      number: number;
-      value: number;
-    }
+  | { type: "message"; controller: string; data: number[] }
   | { type: "inputs"; controllers: MidiController[] }
   | { type: "unavailable" };
 declare global {
@@ -51,6 +45,7 @@ export function MidiPads() {
   const [access, setAccess] = useState<MIDIAccess | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [controllers, setControllers] = useState<MidiController[]>([]);
+  const connectedControllers = useRef<MidiController[]>([]);
   const [nativeEnabled, setNativeEnabled] = useState(false);
   const [pickup, setPickup] = useState(
     () => readSaved<unknown>("midiPickup", false) === true,
@@ -173,6 +168,10 @@ export function MidiPads() {
     for (const [index, entry] of pickups.current)
       if (!connected.some(({ id }) => id === entry.controller))
         pickups.current.delete(index);
+    for (const { id } of connectedControllers.current)
+      if (!connected.some((input) => input.id === id))
+        audio.releaseMidiPads(id);
+    connectedControllers.current = connected;
     setControllers(connected);
   }
   function acceptPosition(
@@ -194,20 +193,39 @@ export function MidiPads() {
     return state.captured;
   }
   const receiveMidi = useEffectEvent(
-    (
-      controller: string,
-      type: "note" | "cc",
-      channel: number,
-      number: number,
-      value: number,
-    ) => {
+    (controller: string, data: ArrayLike<number>) => {
+      const status = data[0] & 0xf0;
+      const channel = data[0] & 0x0f;
+      const number = data[1];
+      const value = status === 0xd0 ? number : data[2];
       if (
+        data.length !== (status === 0xd0 ? 2 : 3) ||
+        !Number.isInteger(number) ||
+        number < 0 ||
+        number > 127 ||
         !Number.isInteger(value) ||
         value < 0 ||
-        value > 127 ||
-        (type === "note" && value === 0)
+        value > 127
       )
         return;
+      if (status === 0x80 || (status === 0x90 && value === 0)) {
+        audio.releaseMidiPads(controller, channel, number);
+        return;
+      }
+      if (status === 0xa0 || status === 0xd0) {
+        if (
+          audio.midiPadPressure(
+            controller,
+            channel,
+            status === 0xd0 ? null : number,
+            value / 127,
+          )
+        )
+          refresh();
+        return;
+      }
+      if (status !== 0x90 && status !== 0xb0) return;
+      const type = status === 0xb0 ? "cc" : "note";
       if (type === "note" && captureCalibration(controller)) return;
       const input = { channel, note: number };
       const target = learnTarget.current;
@@ -295,6 +313,7 @@ export function MidiPads() {
           value: pad,
           velocity: value / 127,
           inputOffsetMs: profile.inputOffsetMs,
+          midi: { port: controller, channel, note: number },
         });
     },
   );
@@ -311,14 +330,7 @@ export function MidiPads() {
     };
     const unsubscribe = native.subscribe((event) => {
       if (!active) return;
-      if (event.type === "note" || event.type === "cc")
-        receiveMidi(
-          event.controller,
-          event.type,
-          event.channel,
-          event.number,
-          event.value,
-        );
+      if (event.type === "message") receiveMidi(event.controller, event.data);
       else if (event.type === "inputs") updateControllers(event.controllers);
       else unavailable();
     });
@@ -326,6 +338,8 @@ export function MidiPads() {
     return () => {
       active = false;
       unsubscribe();
+      for (const { id } of connectedControllers.current)
+        audio.releaseMidiPads(id);
       void native.stop().catch(() => {});
     };
   }, [native, nativeEnabled]);
@@ -350,16 +364,7 @@ export function MidiPads() {
         attached.add(input);
         const { id } = describe(input);
         input.onmidimessage = ({ data }: MIDIMessageEvent) => {
-          if (!data || data.length !== 3 || data[1] > 127) return;
-          const status = data[0] & 0xf0;
-          if (status === 0x90 || status === 0xb0)
-            receiveMidi(
-              id,
-              status === 0xb0 ? "cc" : "note",
-              data[0] & 0x0f,
-              data[1],
-              data[2],
-            );
+          if (data) receiveMidi(id, data);
         };
       }
       updateControllers([...attached].map(describe));
@@ -370,6 +375,7 @@ export function MidiPads() {
       access.removeEventListener("statechange", syncInputs);
       for (const input of attached) {
         input.onmidimessage = null;
+        audio.releaseMidiPads(describe(input).id);
         void input.close().catch(() => {});
       }
     };
@@ -400,13 +406,13 @@ export function MidiPads() {
           cancelCalibration();
           if (native) {
             cancelLearn();
-            setControllers([]);
+            updateControllers([]);
             setNativeEnabled(!nativeEnabled);
             return;
           }
           if (access) {
             cancelLearn();
-            setControllers([]);
+            updateControllers([]);
             setAccess(null);
             return;
           }

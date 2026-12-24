@@ -355,7 +355,10 @@ export async function exercise(page, desktop = null) {
   if (!desktop) {
     await page.evaluate(() => {
       window.otherMidiInput.onmidimessage({ data: Uint8Array.from([0x93, 72, 127]) });
-      for (const data of [[0x94, 72, 127], [0x93, 72, 42], [0x83, 72, 127]])
+      for (const data of [[0x94, 72, 127], [0x93, 72, 42], [0xa4, 72, 127], [0xa3, 72, 80]])
+        window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
+      window.otherMidiInput.onmidimessage({ data: Uint8Array.from([0xd3, 127]) });
+      for (const data of [[0xd3, 95], [0x93, 72, 0], [0xd3, 127]])
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByRole("button", { name: "Disable MIDI pads" }).click();
@@ -373,7 +376,7 @@ export async function exercise(page, desktop = null) {
     const midiVelocities = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("smallkan.pattern")).velocities[15]
     );
-    assert.deepEqual(midiVelocities.filter((level) => level !== 1), [42 / 127]);
+    assert.deepEqual(midiVelocities.filter((level) => level !== 1), [95 / 127]);
   }
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();

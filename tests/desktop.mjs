@@ -128,8 +128,11 @@ async function nativeMidiPads(page) {
     await page.getByRole("button", { name: "Play pattern", exact: true }).click();
     await page.getByRole("button", { name: "Record pads", exact: true }).click();
     source.sendMessage([0x94, 73, 58]);
+    source.sendMessage([0xa4, 73, 82]);
+    source.sendMessage([0xd4, 103]);
     source.sendMessage([0x94, 73, 0]);
     source.sendMessage([0x84, 73, 127]);
+    source.sendMessage([0xd4, 127]);
     await page.getByRole("button", { name: "Undo recorded hit" })
       .and(page.locator(":enabled")).waitFor();
     await page.getByRole("button", { name: "Stop pattern", exact: true }).click();
@@ -137,7 +140,8 @@ async function nativeMidiPads(page) {
     const velocities = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("smallkan.pattern")).velocities[15],
     );
-    assert.equal(velocities.filter((value) => value === 58 / 127).length, 1);
+    assert.equal(velocities.filter((value) => value === 103 / 127).length, 1);
+    assert.equal(velocities.filter((value) => value === 58 / 127).length, 0);
     await page.getByTitle("Mix Studio", { exact: true }).click();
     await page.getByLabel("Load Night Transit into Deck A").click();
     await page.getByLabel("Load Tidal Motion into Deck B").click();

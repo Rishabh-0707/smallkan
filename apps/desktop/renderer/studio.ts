@@ -15,6 +15,7 @@ import {
   WebAudioEngine,
   type ChannelControl,
   type PadRecordMode,
+  type MidiPadSource,
 } from "../../../packages/audio-engine/engine";
 import {
   bytesFor,
@@ -491,7 +492,7 @@ type Command =
   | { type: "seek" | "loop" | "loopSize" | "hot"; id: DeckID; value: number }
   | { type: "control"; id: DeckID; control: ChannelControl; value: number }
   | { type: "cross" | "master" | "bpm"; value: number }
-  | { type: "pad"; value: number; velocity?: number; inputOffsetMs?: number }
+  | { type: "pad"; value: number; velocity?: number; inputOffsetMs?: number; midi?: MidiPadSource }
   | { type: "sequence" | "metronome" }
   | { type: "padRecord"; countIn?: boolean; mode: PadRecordMode }
   | { type: "undoPadRecording" }
@@ -598,7 +599,7 @@ export async function command(c: Command) {
         if (!Number.isInteger(c.value) || c.value < 0 || c.value > 15) return;
         if (c.velocity !== undefined &&
           (!Number.isFinite(c.velocity) || c.velocity <= 0 || c.velocity > 1)) return;
-        await audio.pad(c.value, c.velocity, c.inputOffsetMs);
+        await audio.pad(c.value, c.velocity, c.inputOffsetMs, c.midi);
         patch({ activePad: c.value });
         clearTimeout(padTimer);
         padTimer = setTimeout(() => patch({ activePad: -1 }), 120);

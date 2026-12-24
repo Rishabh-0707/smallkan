@@ -93,6 +93,31 @@ try {
         ...recording,
         rows: recording.rows.map((r) => r.map(() => false)),
       });
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      await engine.sequenceToggle();
+      engine.setPadRecording(true);
+      await engine.pad(0, 0.3, 0, { port: "test", channel: 2, note: 36 });
+      if (engine.midiPadPressure("other", 2, 36, 1) ||
+          engine.midiPadPressure("test", 2, 37, 1))
+        throw Error("Pressure from an unrelated port or note edited the hit");
+      if (!engine.midiPadPressure("test", 2, 36, 0.8) ||
+          engine.midiPadPressure("test", 2, null, 0.5) ||
+          engine.pattern.velocities[0][0] !== 0.8)
+        throw Error("Recorded hit did not retain peak aftertouch");
+      if (events.filter((event) => event.kind === "kick" && !event.cancelled).length !== 1)
+        throw Error("Aftertouch retriggered the live pad");
+      engine.releaseMidiPads("test", 2, 36);
+      if (engine.midiPadPressure("test", 2, null, 1))
+        throw Error("Aftertouch changed a released hit");
+      engine.undoPadRecording();
+      if (engine.pattern.rows[0][0])
+        throw Error("Undo did not remove the hit and its pressure together");
+      engine.stopSequence();
+      events.length = 0;
+      engine.setPattern({
+        ...recording,
+        rows: recording.rows.map((r) => r.map(() => false)),
+      });
       engine.epoch = engine.ctx.currentTime;
       await engine.sequenceToggle();
       engine.setPadRecording(true);

@@ -382,7 +382,8 @@ export function BeatLab() {
             Pads edit the nearest swung sixteenth. Erase removes that note
             silently. With Replace, the first tap of each pad clears that
             instrument in the active loop, then records the hit. Save keeps the
-            edits.
+            edits. On MIDI pads with aftertouch, stronger pressure while held
+            raises the recorded velocity.
           </small>
           <label>
             {voices[voice]} timing offset

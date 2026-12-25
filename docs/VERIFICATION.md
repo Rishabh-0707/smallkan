@@ -280,3 +280,7 @@ Vitest reads the exported Type 1 file and checks the tempo track, lane names, ab
 ## Custom Beat Lab pad samples
 
 The browser and Electron flows load a WAV onto an individual pad, reject an invalid replacement, save and restore trim after a reload, and restore the built-in sound. The audio fixture checks the trimmed starting frame, verifies that pad and sequencer playback use the replacement buffer, and checks the built-in buffer after reset.
+
+## Waveform sample slicing
+
+The browser and Electron flows split a WAV by clicking the waveform, add and remove a numeric split, preview a slice, and save two slices to different pads. Both assignments retain their ranges after reload and after clearing the source pad. The audio fixture also checks that two pads sharing a decoded buffer keep separate scheduler identities.

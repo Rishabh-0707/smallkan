@@ -52,6 +52,7 @@ import {
   type StepCount,
   type Pattern,
   generate,
+  voices,
 } from "../../../packages/beat-engine/pattern";
 import { transition } from "../../../packages/intelligence/rules";
 export const audio = new WebAudioEngine();
@@ -480,7 +481,7 @@ function restorePadSamples() {
   })());
 }
 
-async function changePadSample(voice: number, update: () => Promise<LoadedPadSample | null>) {
+async function changePadSample(voice: number, update: () => Promise<LoadedPadSample | null>, savedNotice = "Pad sample saved") {
   if (!Number.isInteger(voice) || voice < 0 || voice >= 16 || !padSamplesReady || busyPads.has(voice)) return;
   busyPads.add(voice);
   refresh();
@@ -492,7 +493,7 @@ async function changePadSample(voice: number, update: () => Promise<LoadedPadSam
       await storePadSample(voice, saved);
       padSamples.set(voice, sample);
       audio.setPadSample(voice, trimmed);
-      notify("Pad sample saved");
+      notify(savedNotice);
     } else {
       await storePadSample(voice, null);
       padSamples.delete(voice);
@@ -524,6 +525,26 @@ export function savePadSampleTrim(voice: number, start: number, end: number) {
 
 export function resetPadSample(voice: number) {
   return changePadSample(voice, async () => null);
+}
+
+export function assignPadSlice(sourceVoice: number, targetVoice: number, start: number, end: number) {
+  return changePadSample(targetVoice, async () => {
+    const source = padSamples.get(sourceVoice);
+    if (!source) throw Error("Load a WAV before assigning a slice");
+    return { ...source, voice: targetVoice, start, end };
+  }, `Slice assigned to ${voices[targetVoice]}`);
+}
+
+export async function previewPadSlice(voice: number, start: number, end: number) {
+  try {
+    const sample = padSamples.get(voice);
+    if (!sample) return;
+    const slice = trimPadBuffer(audio.ctx, sample.buffer, start, end);
+    if (audio.ctx.state !== "running") await audio.resumeAudio();
+    audio.previewSample(slice, audio.pattern.volumes[voice] ?? 1);
+  } catch (error) {
+    notify(message(error));
+  }
 }
 
 export async function previewPadSample(voice: number) {

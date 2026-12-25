@@ -1192,6 +1192,24 @@ footer b {
 .pattern-library-actions {
   flex-wrap: wrap;
 }
+.pad-slicer {
+  display: grid;
+  gap: 9px;
+}
+.pad-slicer h3 {
+  margin: 0;
+}
+.pad-sample-waveform {
+  --sample-region: #79b1ff26;
+  display: block;
+  width: 100%;
+  height: 84px;
+  background: var(--bg);
+  color: var(--a);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  cursor: crosshair;
+}
 .arrangement-list {
   display: grid;
   gap: 7px;

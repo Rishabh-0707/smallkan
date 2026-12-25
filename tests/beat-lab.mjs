@@ -31,6 +31,7 @@ try {
   await page.getByRole("button", { name: "Start audio fixture" }).click();
   const result = await page.evaluate(async () => {
     const { generate } = await import("/packages/beat-engine/pattern.ts");
+    const { trimPadBuffer } = await import("/packages/beat-engine/pad-samples.ts");
     const engine = await window.beatLabFixture,
       events = [];
     const original = engine.playBuffer;
@@ -45,6 +46,7 @@ try {
         step: this.nextStep,
         level,
         time,
+        sampleDuration: buffer.duration,
         lane: lane?.index,
       });
       const event = events.at(-1);
@@ -636,6 +638,25 @@ try {
         throw Error("Metronome did not use quarter-note clock");
       if (engine.timer !== undefined)
         throw Error("Idle scheduler timer remained running");
+      const builtIn = engine.samples[0];
+      const source = engine.samples[2];
+      const custom = trimPadBuffer(engine.ctx, source, 0.01, 0.03);
+      if (custom.getChannelData(0)[0] !== source.getChannelData(0)[Math.round(0.01 * source.sampleRate)])
+        throw Error("Sample trim did not start at the selected frame");
+      events.length = 0;
+      engine.setPadSample(0, custom);
+      await engine.pad(0);
+      const singleHit = generate("House");
+      singleHit.rows.forEach((row) => row.fill(false));
+      singleHit.rows[0][0] = true;
+      engine.replacePattern(singleHit);
+      engine.epoch = engine.ctx.currentTime + 0.1;
+      await engine.sequenceToggle();
+      if (events.length !== 2 || events.some(({ sampleDuration }) => sampleDuration !== custom.duration))
+        throw Error("The pad and sequencer did not use the trimmed custom buffer");
+      engine.stopSequence();
+      engine.setPadSample(0, null);
+      if (engine.samples[0] !== builtIn) throw Error("Reset did not restore the original pad sound");
       await engine.dispose();
       return {
         kicks: kicks.length,

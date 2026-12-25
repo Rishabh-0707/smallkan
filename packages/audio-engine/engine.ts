@@ -537,6 +537,7 @@ export class WebAudioEngine implements AudioEngine {
   private pendingArrangement: ArrangementRun | null = null;
   private currentArrangementEntry = 0;
   samples: AudioBuffer[] = [];
+  private readonly builtInSamples: AudioBuffer[];
   sequence = false;
   padRecording = false;
   private padRecordMode: PadRecordMode = "overdub";
@@ -602,7 +603,8 @@ export class WebAudioEngine implements AudioEngine {
       ),
     };
     this.mix(0.5);
-    this.samples = Array.from({ length: 16 }, (_, v) => synthesize(ctx, v));
+    this.builtInSamples = Array.from({ length: 16 }, (_, v) => synthesize(ctx, v));
+    this.samples = [...this.builtInSamples];
     this.clicks = [880, 1320].map((frequency) => {
       const buffer = ctx.createBuffer(
         1,
@@ -932,6 +934,14 @@ export class WebAudioEngine implements AudioEngine {
   hit(v: number, when: number, level: number) {
     if (Number.isInteger(v) && this.samples[v])
       this.playBuffer(this.samples[v], when, level);
+  }
+  setPadSample(voice: number, sample: AudioBuffer | null) {
+    if (!Number.isInteger(voice) || !this.builtInSamples[voice]) return;
+    this.samples[voice] = sample ?? this.builtInSamples[voice];
+    if (this.timer) {
+      this.rescheduleClock();
+      this.pumpClock();
+    }
   }
   async pad(v: number, velocity = 1, inputOffsetMs = 0, midi?: MidiPadSource) {
     if (

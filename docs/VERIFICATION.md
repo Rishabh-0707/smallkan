@@ -276,3 +276,7 @@ Vitest covers pattern round trips, type 1 running status, quantization collision
 ## Multitrack arrangement MIDI export
 
 Vitest reads the exported Type 1 file and checks the tempo track, lane names, absolute note ticks, swing, an early note before a pattern boundary, repeated entries, volume-derived velocity, and aligned track ends. The browser flow exports a named two-lane arrangement and checks that the downloaded file declares three tracks including the tempo track.
+
+## Custom Beat Lab pad samples
+
+The browser and Electron flows load a WAV onto an individual pad, reject an invalid replacement, save and restore trim after a reload, and restore the built-in sound. The audio fixture checks the trimmed starting frame, verifies that pad and sequencer playback use the replacement buffer, and checks the built-in buffer after reset.

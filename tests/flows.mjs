@@ -37,6 +37,25 @@ export async function exercise(page, desktop = null) {
   );
   await page.getByLabel("Search tracks").fill("");
   await page.getByTitle("Beat Lab", { exact: true }).click();
+  const padSample = page.getByRole("group", { name: "Pad sample", exact: true });
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
+  const fixtureWav = Buffer.alloc(1644);
+  Buffer.from("524946466406000057415645666d74201000000001000100401f0000803e0000020010006461746140060000", "hex").copy(fixtureWav);
+  fixtureWav.writeInt16LE(7000, 44 + 440);
+  await padSample.getByLabel("Import WAV sample", { exact: true }).setInputFiles({
+    name: "pad-test.wav", mimeType: "audio/wav", buffer: fixtureWav,
+  });
+  await padSample.getByText("pad-test.wav · 0.100 s", { exact: true }).waitFor();
+  await padSample.getByLabel("Import WAV sample", { exact: true }).setInputFiles({
+    name: "bad.wav", mimeType: "audio/wav", buffer: Buffer.alloc(10),
+  });
+  await page.getByText("Use a WAV file up to 8 MiB", { exact: true }).waitFor();
+  await padSample.getByText("pad-test.wav · 0.100 s", { exact: true }).waitFor();
+  await padSample.getByLabel("Pad sample trim start", { exact: true }).fill("0.02");
+  await padSample.getByLabel("Pad sample trim end", { exact: true }).fill("0.07");
+  await padSample.getByRole("button", { name: "Save trim", exact: true }).click();
+  await padSample.getByRole("button", { name: "Preview pad sample", exact: true }).click();
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("0");
   const step = page.getByLabel("Kick step 2", { exact: true });
   const before = await step.getAttribute("aria-pressed");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -282,6 +301,13 @@ export async function exercise(page, desktop = null) {
   assert.equal(await page.locator("section.deck-B h3").innerText(), "0");
   assert.equal(await page.locator("tbody tr").count(), 7);
   await page.getByTitle("Beat Lab", { exact: true }).click();
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
+  await padSample.getByText("pad-test.wav · 0.100 s", { exact: true }).waitFor();
+  assert.equal(await padSample.getByLabel("Pad sample trim start", { exact: true }).inputValue(), "0.02");
+  assert.equal(await padSample.getByLabel("Pad sample trim end", { exact: true }).inputValue(), "0.07");
+  await padSample.getByRole("button", { name: "Restore built-in sound", exact: true }).click();
+  await padSample.getByText(/Built-in sound/).waitFor();
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("0");
   assert.equal(await arrangement.getByLabel("Bars for entry 1").inputValue(), "2");
   assert.equal(await arrangement.getByLabel("Volume track 1", { exact: true }).inputValue(), "1");
   assert.equal(await arrangement.getByLabel("Pan track 1", { exact: true }).inputValue(), "0");

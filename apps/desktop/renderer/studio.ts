@@ -10,6 +10,7 @@ import type {
   PreparationAction,
 } from "../../../packages/music-library/preparation-types";
 import { validateTempoChanges } from "../../../packages/audio-engine/grid";
+import { maxPadSampleBytes, savedPadSamples, storePadSample, trimPadBuffer, validatePadWav, type SavedPadSample } from "../../../packages/beat-engine/pad-samples";
 import { exportArrangementMidi, exportPatternMidi, importPatternMidi, maxPatternMidiBytes } from "../../../packages/beat-engine/pattern-midi";
 import {
   readArrangementAutomation,
@@ -392,6 +393,7 @@ export async function loadDeck(
   }
 }
 export async function boot() {
+  void restorePadSamples();
   try {
     const res = await fetch("./practice/catalog.json");
     if (!res.ok) throw Error("Practice library unavailable");
@@ -432,6 +434,107 @@ export async function boot() {
 }
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : String(e);
+
+type LoadedPadSample = SavedPadSample & { buffer: AudioBuffer };
+const padSamples = new Map<number, LoadedPadSample>();
+const busyPads = new Set<number>();
+let padSamplesReady = false;
+let restoreSamples: Promise<void> | undefined;
+
+export function padSampleState(voice: number) {
+  return { sample: padSamples.get(voice), busy: !padSamplesReady || busyPads.has(voice) };
+}
+
+async function decodePadWav(wav: Blob) {
+  if (!(wav instanceof Blob) || wav.size > maxPadSampleBytes) throw Error("Use a WAV file up to 8 MiB");
+  const bytes = await wav.arrayBuffer();
+  validatePadWav(bytes);
+  return audio.ctx.decodeAudioData(bytes);
+}
+
+function restorePadSamples() {
+  return (restoreSamples ??= (async () => {
+    try {
+      const samples = await savedPadSamples();
+      let skipped = false;
+      for (const sample of samples) {
+        try {
+          if (!sample || !Number.isInteger(sample.voice) || sample.voice < 0 || sample.voice >= 16 || typeof sample.name !== "string")
+            throw Error("Invalid saved pad assignment");
+          const buffer = await decodePadWav(sample.wav);
+          const end = Math.min(sample.end, buffer.duration);
+          const trimmed = trimPadBuffer(audio.ctx, buffer, sample.start, end);
+          audio.setPadSample(sample.voice, trimmed);
+          padSamples.set(sample.voice, { ...sample, end, buffer });
+        } catch {
+          skipped = true;
+        }
+      }
+      if (skipped) notify("Some saved pad samples could not be loaded");
+    } catch (error) {
+      notify(message(error));
+    } finally {
+      padSamplesReady = true;
+      refresh();
+    }
+  })());
+}
+
+async function changePadSample(voice: number, update: () => Promise<LoadedPadSample | null>) {
+  if (!Number.isInteger(voice) || voice < 0 || voice >= 16 || !padSamplesReady || busyPads.has(voice)) return;
+  busyPads.add(voice);
+  refresh();
+  try {
+    const sample = await update();
+    if (sample) {
+      const { buffer, ...saved } = sample;
+      const trimmed = trimPadBuffer(audio.ctx, buffer, saved.start, saved.end);
+      await storePadSample(voice, saved);
+      padSamples.set(voice, sample);
+      audio.setPadSample(voice, trimmed);
+      notify("Pad sample saved");
+    } else {
+      await storePadSample(voice, null);
+      padSamples.delete(voice);
+      audio.setPadSample(voice, null);
+      notify("Built-in pad sound restored");
+    }
+  } catch (error) {
+    notify(message(error));
+  } finally {
+    busyPads.delete(voice);
+    refresh();
+  }
+}
+
+export function assignPadSample(voice: number, file: File) {
+  return changePadSample(voice, async () => {
+    const buffer = await decodePadWav(file);
+    return { voice, name: file.name.slice(0, 120), wav: file.slice(0, file.size, "audio/wav"), start: 0, end: buffer.duration, buffer };
+  });
+}
+
+export function savePadSampleTrim(voice: number, start: number, end: number) {
+  return changePadSample(voice, async () => {
+    const sample = padSamples.get(voice);
+    if (!sample) throw Error("Load a sample before trimming");
+    return { ...sample, start, end };
+  });
+}
+
+export function resetPadSample(voice: number) {
+  return changePadSample(voice, async () => null);
+}
+
+export async function previewPadSample(voice: number) {
+  try {
+    if (audio.ctx.state !== "running") await audio.resumeAudio();
+    audio.hit(voice, audio.ctx.currentTime, audio.pattern.volumes[voice] ?? 1);
+  } catch (error) {
+    notify(message(error));
+  }
+}
+
 export async function importFiles(files: File[]) {
   if (state().importing || !files.length) return;
   patch({ importing: true });

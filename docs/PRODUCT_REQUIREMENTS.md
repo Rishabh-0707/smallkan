@@ -387,6 +387,7 @@ Features:
 - Drum fills.
 - Custom audio sample imports.
 - Sample trimming.
+  - A pad can use a local mono or stereo PCM or 32-bit float WAV, up to 10 seconds and 8 MiB. Start and end trim apply to pad and sequencer playback. The source WAV and assignment persist locally.
 - Sample slicing.
 - One-shot and looping modes.
 - 16-step sequencer.

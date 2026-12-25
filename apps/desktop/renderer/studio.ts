@@ -10,6 +10,7 @@ import type {
   PreparationAction,
 } from "../../../packages/music-library/preparation-types";
 import { validateTempoChanges } from "../../../packages/audio-engine/grid";
+import { exportPatternMidi, importPatternMidi, maxPatternMidiBytes } from "../../../packages/beat-engine/pattern-midi";
 import {
   readArrangementAutomation,
   readArrangementAutomationMode,
@@ -691,6 +692,35 @@ export function restorePattern() {
     refresh();
     notify("Saved pattern loaded");
   } else notify("Save a pattern first");
+}
+
+export async function loadPatternMidi(file: File) {
+  try {
+    if (file.size > maxPatternMidiBytes) throw Error("MIDI files must be 1 MiB or smaller");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (audio.sequence) throw Error("Stop the sequencer before loading a MIDI pattern");
+    const { pattern, hits, skipped, merged } = importPatternMidi(bytes, audio.pattern.genre);
+    audio.replacePattern(pattern);
+    refresh();
+    const details = [`${hits} imported`, skipped ? `${skipped} skipped` : "", merged ? `${merged} merged` : ""];
+    notify(`MIDI pattern loaded · ${details.filter(Boolean).join(" · ")}`);
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
+export function downloadPatternMidi() {
+  try {
+    const midi = exportPatternMidi(audio.pattern, audio.tempo);
+    const url = URL.createObjectURL(new Blob([midi], { type: "audio/midi" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "smallkan-pattern.mid";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    notify(message(e));
+  }
 }
 
 export const patternNameLimit = 48;

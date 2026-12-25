@@ -268,3 +268,7 @@ The browser and Electron flows click both lanes to add points, delete a volume p
 ## Automation undo and redo
 
 The browser and Electron flows undo and redo point creation, deletion, and a completed drag with editor buttons and keyboard shortcuts. They verify that a rejected drop creates no undo entry, that switching tracks keeps histories separate, that a new edit clears redo, and that loading a saved arrangement resets the history.
+
+## Beat Lab MIDI file exchange
+
+Vitest covers pattern round trips, type 1 running status, quantization collisions, and malformed files. The browser and Electron flows load a local MIDI clip and verify the resulting step. The browser flow also downloads the exported MIDI file and checks its file signature.

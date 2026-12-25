@@ -272,3 +272,7 @@ The browser and Electron flows undo and redo point creation, deletion, and a com
 ## Beat Lab MIDI file exchange
 
 Vitest covers pattern round trips, type 1 running status, quantization collisions, and malformed files. The browser and Electron flows load a local MIDI clip and verify the resulting step. The browser flow also downloads the exported MIDI file and checks its file signature.
+
+## Multitrack arrangement MIDI export
+
+Vitest reads the exported Type 1 file and checks the tempo track, lane names, absolute note ticks, swing, an early note before a pattern boundary, repeated entries, volume-derived velocity, and aligned track ends. The browser flow exports a named two-lane arrangement and checks that the downloaded file declares three tracks including the tempo track.

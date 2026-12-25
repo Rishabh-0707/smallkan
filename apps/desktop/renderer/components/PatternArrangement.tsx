@@ -10,6 +10,7 @@ import {
 import {
   audio,
   changeArrangementTrackMix,
+  downloadArrangementMidi,
   editNamedArrangement,
   patternNameLimit,
   playPatternArrangement,
@@ -184,6 +185,9 @@ export function PatternArrangement({
           >
             Update selected arrangement
           </button>
+          <button disabled={playing || !totalBars || missing} onClick={() => downloadArrangementMidi(draft)}>
+            Export draft as MIDI
+          </button>
         </div>
         <label>
           Saved arrangements
@@ -213,6 +217,10 @@ export function PatternArrangement({
             }}
           >
             Load selected arrangement
+          </button>
+          <button disabled={playing || !selectedArrangement}
+            onClick={() => { if (selectedArrangement) downloadArrangementMidi(selectedArrangement, selectedArrangement.name); }}>
+            Export selected arrangement as MIDI
           </button>
           <button
             disabled={!selectedArrangement}

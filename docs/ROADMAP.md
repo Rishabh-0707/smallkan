@@ -38,4 +38,4 @@ Quantized note overdub and per-instrument late delays now work in Beat Lab. Opti
 
 Beat Lab saves named patterns alongside the quick slot and can queue a pattern to start on the next bar. Named arrangements layer up to four pattern chains with independent bar counts, optional looping, and live bar-aligned switching. The Step and Linear automation timeline supports adding, deleting, and dragging volume and pan points, with per-track undo and redo. Remix Lab stem arrangements remain future work.
 
-Individual Beat Lab patterns now import and export as Standard MIDI Files for DAW exchange. Multitrack arrangement export and custom sample import remain open.
+Beat Lab patterns import and export as Standard MIDI Files for DAW exchange. Draft and named arrangements export as Type 1 files with separate tracks and a shared tempo. Custom sample import remains open.

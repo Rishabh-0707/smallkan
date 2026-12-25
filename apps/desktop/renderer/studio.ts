@@ -10,7 +10,7 @@ import type {
   PreparationAction,
 } from "../../../packages/music-library/preparation-types";
 import { validateTempoChanges } from "../../../packages/audio-engine/grid";
-import { exportPatternMidi, importPatternMidi, maxPatternMidiBytes } from "../../../packages/beat-engine/pattern-midi";
+import { exportArrangementMidi, exportPatternMidi, importPatternMidi, maxPatternMidiBytes } from "../../../packages/beat-engine/pattern-midi";
 import {
   readArrangementAutomation,
   readArrangementAutomationMode,
@@ -711,16 +711,19 @@ export async function loadPatternMidi(file: File) {
 
 export function downloadPatternMidi() {
   try {
-    const midi = exportPatternMidi(audio.pattern, audio.tempo);
-    const url = URL.createObjectURL(new Blob([midi], { type: "audio/midi" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "smallkan-pattern.mid";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadMidi(exportPatternMidi(audio.pattern, audio.tempo), "smallkan-pattern.mid");
   } catch (e) {
     notify(message(e));
   }
+}
+
+function downloadMidi(bytes: Uint8Array<ArrayBuffer>, name: string) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/midi" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const patternNameLimit = 48;
@@ -904,18 +907,30 @@ export function editNamedArrangement(action: "add" | "update" | "delete", name: 
   }
 }
 
+function resolveArrangementTracks(draft: PatternArrangementDraft) {
+  const library = readPatternLibrary();
+  return draft.tracks.map(({ entries, ...mix }) => ({
+    ...mix,
+    entries: entries.map(({ key, bars }) => {
+      const entry = library.get(key);
+      if (!entry) throw Error("This arrangement refers to a missing pattern");
+      return { ...entry, bars };
+    }),
+  }));
+}
+
+export function downloadArrangementMidi(draft: PatternArrangementDraft, name = "smallkan-arrangement") {
+  try {
+    const filename = name.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "");
+    downloadMidi(exportArrangementMidi(resolveArrangementTracks(draft), audio.tempo), `${filename || "smallkan-arrangement"}.mid`);
+  } catch (e) {
+    notify(message(e));
+  }
+}
+
 export async function playPatternArrangement(draft: PatternArrangementDraft, name = "Arrangement", savedKey?: string) {
   try {
-    const library = readPatternLibrary();
-    const tracks = draft.tracks.map(({ entries, ...mix }) => ({
-      ...mix,
-      entries: entries.map(({ key, bars }) => {
-        const entry = library.get(key);
-        if (!entry) throw Error("Remove missing patterns before playing the arrangement");
-        return { ...entry, bars };
-      }),
-    }));
-    await audio.playArrangementTracks(tracks, name, draft.loop, savedKey);
+    await audio.playArrangementTracks(resolveArrangementTracks(draft), name, draft.loop, savedKey);
     refresh();
   } catch (e) {
     notify(message(e));

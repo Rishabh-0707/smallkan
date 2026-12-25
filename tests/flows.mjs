@@ -196,6 +196,16 @@ export async function exercise(page, desktop = null) {
   await layerPan.fill("0.2");
   await arrangementName.fill("Encore");
   await saveArrangement.click();
+  if (!desktop) {
+    const download = page.waitForEvent("download");
+    await arrangement.getByRole("button", { name: "Export selected arrangement as MIDI", exact: true }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), "Encore.mid");
+    const bytes = await readFile(await file.path());
+    assert.equal(bytes.subarray(0, 4).toString(), "MThd");
+    assert.equal(bytes.readUInt16BE(8), 1);
+    assert.equal(bytes.readUInt16BE(10), 3);
+  }
   await patternName.clear();
   await page.getByRole("button", { name: "Play pattern", exact: true }).focus();
   await page.keyboard.press("q");

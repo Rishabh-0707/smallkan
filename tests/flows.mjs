@@ -39,6 +39,22 @@ export async function exercise(page, desktop = null) {
   await page.getByTitle("Beat Lab", { exact: true }).click();
   const step = page.getByLabel("Kick step 2", { exact: true });
   const before = await step.getAttribute("aria-pressed");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const midiInput = page.getByLabel("Import MIDI drum pattern", { exact: true });
+  await midiInput.setInputFiles({
+    name: "test-drums.mid", mimeType: "audio/midi",
+    buffer: Buffer.from("4d546864000000060000000100604d54726b0000000c189924641889240000ff2f00", "hex"),
+  });
+  await page.getByText("MIDI pattern loaded · 1 imported", { exact: true }).waitFor();
+  assert.equal(await step.getAttribute("aria-pressed"), "true");
+  if (!desktop) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export current pattern as MIDI", exact: true }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), "smallkan-pattern.mid");
+    assert.equal((await readFile(await file.path())).subarray(0, 4).toString(), "MThd");
+  }
+  await page.getByRole("button", { name: "Load", exact: true }).click();
   await step.click();
   assert.notEqual(await step.getAttribute("aria-pressed"), before);
   await page.getByRole("button", { name: "Save", exact: true }).click();

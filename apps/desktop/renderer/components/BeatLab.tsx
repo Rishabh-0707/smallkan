@@ -22,8 +22,10 @@ import {
   audio,
   cancelNamedPatternSwitch,
   command,
+  downloadPatternMidi,
   editPatternLibrary,
   loadNamedPattern,
+  loadPatternMidi,
   note,
   notify,
   patternNameLimit,
@@ -50,6 +52,7 @@ export function BeatLab() {
   const [library, setLibrary] = useState(readPatternLibrary);
   const [patternName, setPatternName] = useState("");
   const [selectedPattern, selectPattern] = useState("");
+  const [importingMidi, setImportingMidi] = useState(false);
   const [queuedPattern, setQueuedPattern] = useState(audio.queuedPatternName);
   const [arrangementPosition, setArrangementPosition] = useState(audio.arrangementPosition);
   const [arrangementName, setArrangementName] = useState(audio.arrangementName);
@@ -140,6 +143,26 @@ export function BeatLab() {
                 Load
               </button>
             </div>
+            <label>
+              Import MIDI drum pattern
+              <input
+                type="file"
+                accept=".mid,.midi,audio/midi,audio/x-midi"
+                disabled={audio.sequence || importingMidi}
+                onChange={async (event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  setImportingMidi(true);
+                  try {
+                    await loadPatternMidi(file);
+                  } finally {
+                    setImportingMidi(false);
+                  }
+                }}
+              />
+            </label>
+            <button onClick={downloadPatternMidi}>Export current pattern as MIDI</button>
             <form
               className="form-body pattern-library-form"
               onSubmit={(e) => {

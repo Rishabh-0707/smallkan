@@ -312,6 +312,8 @@ Beat Lab records MIDI aftertouch in Overdub and Replace. Strike and hold a pad, 
 
 ## Named Beat Lab patterns
 
+Under **Pattern controls**, stop the sequencer and choose **Import MIDI drum pattern** to load a type 0 or type 1 file with beat-based 4/4 timing. Smallkan reads mapped channel 10 hits from the first four bars, snaps them to sixteenth notes, and retains the strongest velocity when hits share a cell. The session master BPM stays in place. **Export current pattern as MIDI** writes one pass at the current master BPM, including swing, instrument timing, and the audible outcomes of mute, solo, and probability. The 16 pads map to General MIDI percussion sounds, so pad timbres can differ in a DAW. [Standard MIDI File structure](https://museinfo.sapp.org/doc/formats/midifile/)
+
 Enter a **Pattern name** and choose **Save as named pattern** to keep a snapshot of the steps, hidden bars, swing, dynamics, and instrument settings. **Load selected** recalls a snapshot and disarms pad recording. If the sequencer is running, it continues on the master clock with the loaded pattern. Edits are saved when you choose **Update selected** or save under a new name. The library holds up to 24 patterns on this device. **Save** and **Load** still use the quick slot.
 
 During playback, choose **Queue for next bar** to start the selected pattern at its first step on the next master-clock bar. Requeue to replace the pending choice, or choose **Cancel switch**. Pad recording disarms when the switch lands. If an early hit for the outgoing downbeat has already sounded, the switch uses the following bar. An incoming early hit commits the switch before its downbeat.

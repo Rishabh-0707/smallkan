@@ -10,6 +10,9 @@ let latest;
 const events = [];
 let server;
 const liveSet = process.env.SMALLKAN_LIVE_SET === "1";
+const withKeyLock = process.env.SMALLKAN_LIVE_SET_KEY_LOCK === "1";
+if (withKeyLock && !liveSet)
+  throw Error("Live-set key lock requires live-set mode");
 const silentSink = liveSet && process.env.SMALLKAN_SILENT_SINK === "1";
 const physicalOutput = liveSet && process.env.SMALLKAN_PHYSICAL_OUTPUT === "1";
 if (silentSink && physicalOutput)
@@ -118,7 +121,8 @@ try {
     await page.evaluate(async () => {
       const { ctx } = window.probeEngine;
       await ctx.setSinkId({ type: "none" });
-      if (ctx.sinkId.type !== "none") throw Error("Silent sink was not selected");
+      if (ctx.sinkId.type !== "none")
+        throw Error("Silent sink was not selected");
     });
   }
   const exerciseBaseline = async (soakSeconds) => {
@@ -675,19 +679,19 @@ try {
       throw error;
     }
   };
-  const exerciseSet = async (soakSeconds) => {
+  const exerciseSet = async ({ soakSeconds, withKeyLock }) => {
     const { exerciseLiveSet } = await import("/engine.js");
     const engine = window.probeEngine;
     return exerciseLiveSet(
       engine,
       soakSeconds,
       window.reportReliability,
+      withKeyLock,
     );
   };
-  const result = await page.evaluate(
-    liveSet ? exerciseSet : exerciseBaseline,
-    soakSeconds,
-  );
+  const result = liveSet
+    ? await page.evaluate(exerciseSet, { soakSeconds, withKeyLock })
+    : await page.evaluate(exerciseBaseline, soakSeconds);
   assert(result.checks >= soakSeconds * 2);
   assert(result.signalChecks >= result.checks * 0.9);
   assert(result.elapsed >= soakSeconds * 0.9);
@@ -716,6 +720,7 @@ try {
     );
   if (liveSet) {
     assert(result.elapsed >= soakSeconds);
+    if (silentSink) assert.equal(result.sink, "none");
     if (physicalOutput) {
       assert.equal(result.sink, "system");
       assert(result.outputTimestamp.performanceTime > 0);
@@ -723,6 +728,10 @@ try {
     console.log(
       `PASS · ${result.elapsed.toFixed(1)}s live set, ${result.gapless} gapless handoffs, ${result.crossfades} crossfades and ${result.signalChecks}/${result.checks} nonzero deck-mix probes`,
     );
+    if (withKeyLock)
+      console.log(
+        `PASS · ${result.keyLockPasses} pitch-preserving runs, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
+      );
   } else
     console.log(
       `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,

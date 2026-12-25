@@ -897,6 +897,7 @@ export class WebAudioEngine implements AudioEngine {
     group?: Set<AudioBufferSourceNode>,
     lane?: ArrangementLane,
     run?: ArrangementRun,
+    padVoice?: number,
   ) {
     const src = this.ctx.createBufferSource(),
       amp = this.ctx.createGain();
@@ -914,7 +915,7 @@ export class WebAudioEngine implements AudioEngine {
     this.startTimes.set(src, when);
     if (group === this.sequenceNodes) {
       this.nominalTimes.set(src, this.nextTime);
-      const voice = this.samples.indexOf(buffer);
+      const voice = padVoice ?? this.samples.indexOf(buffer);
       const note: SequenceNote = {
         voice, step: this.nextStep, key: this.noteKey(voice, lane), lane, run,
         amp, panner, level: gain, start: when, end: when + buffer.duration,
@@ -934,6 +935,9 @@ export class WebAudioEngine implements AudioEngine {
   hit(v: number, when: number, level: number) {
     if (Number.isInteger(v) && this.samples[v])
       this.playBuffer(this.samples[v], when, level);
+  }
+  previewSample(buffer: AudioBuffer, level: number) {
+    this.playBuffer(buffer, this.ctx.currentTime, level);
   }
   setPadSample(voice: number, sample: AudioBuffer | null) {
     if (!Number.isInteger(voice) || !this.builtInSamples[voice]) return;
@@ -1596,7 +1600,7 @@ export class WebAudioEngine implements AudioEngine {
       const key = this.noteKey(voice, lane);
       if (level <= 0 || this.earlyNotes.has(key) || (live && this.monitored.has(`${voice}:${this.nextStep}`))) return;
       const start = Math.max(this.ctx.currentTime, when + (pattern.microtiming?.[voice] ?? 0));
-      this.playBuffer(this.samples[voice], start, level, this.sequenceNodes, lane, run);
+      this.playBuffer(this.samples[voice], start, level, this.sequenceNodes, lane, run, voice);
       if (start < this.nextTime) this.earlyNotes.set(key, { step: this.nextStep, start });
     });
   }

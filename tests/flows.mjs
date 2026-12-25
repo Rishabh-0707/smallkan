@@ -55,6 +55,28 @@ export async function exercise(page, desktop = null) {
   await padSample.getByLabel("Pad sample trim end", { exact: true }).fill("0.07");
   await padSample.getByRole("button", { name: "Save trim", exact: true }).click();
   await padSample.getByRole("button", { name: "Preview pad sample", exact: true }).click();
+  const waveform = padSample.getByRole("img", { name: "Sample waveform", exact: true });
+  const plot = await waveform.boundingBox();
+  assert(plot);
+  await waveform.click({ position: { x: plot.width / 2, y: plot.height / 2 } });
+  const slices = padSample.getByLabel("Sample slice", { exact: true });
+  assert.equal(await slices.getByRole("option").count(), 2);
+  await padSample.getByLabel("Sample split time", { exact: true }).fill("0.025");
+  await padSample.getByRole("button", { name: "Add split", exact: true }).click();
+  assert.equal(await slices.getByRole("option").count(), 3);
+  await padSample.getByRole("button", { name: "Remove split 1 at 0.025 s", exact: true }).click();
+  assert.equal(await slices.getByRole("option").count(), 2);
+  const destination = padSample.getByLabel("Slice destination pad", { exact: true });
+  const assign = padSample.getByRole("button", { name: "Assign slice to pad", exact: true });
+  await slices.selectOption("0");
+  await destination.selectOption("13");
+  await assign.click();
+  await page.getByText("Slice assigned to Pluck", { exact: true }).waitFor();
+  await slices.selectOption("1");
+  await destination.selectOption("14");
+  await padSample.getByRole("button", { name: "Preview slice", exact: true }).click();
+  await assign.click();
+  await page.getByText("Slice assigned to Chime", { exact: true }).waitFor();
   await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("0");
   const step = page.getByLabel("Kick step 2", { exact: true });
   const before = await step.getAttribute("aria-pressed");
@@ -307,6 +329,14 @@ export async function exercise(page, desktop = null) {
   assert.equal(await padSample.getByLabel("Pad sample trim end", { exact: true }).inputValue(), "0.07");
   await padSample.getByRole("button", { name: "Restore built-in sound", exact: true }).click();
   await padSample.getByText(/Built-in sound/).waitFor();
+  for (const [target, start, end] of [["13", 0, 0.05], ["14", 0.05, 0.1]]) {
+    await padSample.getByLabel("Pad for sample", { exact: true }).selectOption(target);
+    await padSample.getByText("pad-test.wav · 0.100 s", { exact: true }).waitFor();
+    assert(Math.abs(Number(await padSample.getByLabel("Pad sample trim start", { exact: true }).inputValue()) - start) < 0.002);
+    assert(Math.abs(Number(await padSample.getByLabel("Pad sample trim end", { exact: true }).inputValue()) - end) < 0.002);
+    await padSample.getByRole("button", { name: "Restore built-in sound", exact: true }).click();
+    await padSample.getByText(/Built-in sound/).waitFor();
+  }
   await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("0");
   assert.equal(await arrangement.getByLabel("Bars for entry 1").inputValue(), "2");
   assert.equal(await arrangement.getByLabel("Volume track 1", { exact: true }).inputValue(), "1");

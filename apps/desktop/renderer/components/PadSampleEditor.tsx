@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PadSampleSlicer } from "./PadSampleSlicer";
 import { voices } from "../../../../packages/beat-engine/pattern";
 import {
   assignPadSample,
@@ -112,12 +113,15 @@ export function PadSampleEditor({
         />
       </label>
       {sample ? (
-        <PadSampleTrim
-          key={JSON.stringify([voice, sample.name, sample.start, sample.end])}
-          voice={voice}
-          sample={sample}
-          busy={busy}
-        />
+        <>
+          <PadSampleTrim
+            key={JSON.stringify([voice, sample.name, sample.start, sample.end])}
+            voice={voice}
+            sample={sample}
+            busy={busy}
+          />
+          <PadSampleSlicer key={voice} voice={voice} buffer={sample.buffer} busy={busy} />
+        </>
       ) : (
         <small>Built-in sound · WAV samples up to 10 seconds</small>
       )}

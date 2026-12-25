@@ -389,6 +389,7 @@ Features:
 - Sample trimming.
   - A pad can use a local mono or stereo PCM or 32-bit float WAV, up to 10 seconds and 8 MiB. Start and end trim apply to pad and sequencer playback. The source WAV and assignment persist locally.
 - Sample slicing.
+  - Split an imported WAV at sample frames from its waveform or a numeric time, preview a slice, and assign it to a pad as an independent trim range.
 - One-shot and looping modes.
 - 16-step sequencer.
 - 32 and 64-step expansion.

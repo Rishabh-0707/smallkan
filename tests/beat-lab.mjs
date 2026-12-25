@@ -35,7 +35,7 @@ try {
     const engine = await window.beatLabFixture,
       events = [];
     const original = engine.playBuffer;
-    engine.playBuffer = function (buffer, time, level, group, lane, run) {
+    engine.playBuffer = function (buffer, time, level, group, lane, run, voice) {
       events.push({
         kind:
           buffer === this.samples[0]
@@ -50,7 +50,7 @@ try {
         lane: lane?.index,
       });
       const event = events.at(-1);
-      original.call(this, buffer, time, level, group, lane, run);
+      original.call(this, buffer, time, level, group, lane, run, voice);
       const source = group ? [...group].at(-1) : [...this.scheduled].at(-1);
       if (lane) {
         const { amp, panner } = this.noteTags.get(source);
@@ -645,17 +645,23 @@ try {
         throw Error("Sample trim did not start at the selected frame");
       events.length = 0;
       engine.setPadSample(0, custom);
+      engine.setPadSample(1, custom);
       await engine.pad(0);
       const singleHit = generate("House");
       singleHit.rows.forEach((row) => row.fill(false));
       singleHit.rows[0][0] = true;
+      singleHit.rows[1][0] = true;
       engine.replacePattern(singleHit);
       engine.epoch = engine.ctx.currentTime + 0.1;
       await engine.sequenceToggle();
-      if (events.length !== 2 || events.some(({ sampleDuration }) => sampleDuration !== custom.duration))
+      if (events.length !== 3 || events.some(({ sampleDuration }) => sampleDuration !== custom.duration))
         throw Error("The pad and sequencer did not use the trimmed custom buffer");
+      const scheduledPads = Array.from(engine.sequenceNodes, (node) => engine.noteTags.get(node)?.voice);
+      if (!scheduledPads.includes(0) || !scheduledPads.includes(1))
+        throw Error("Two pads using the same source buffer lost their separate scheduler identities");
       engine.stopSequence();
       engine.setPadSample(0, null);
+      engine.setPadSample(1, null);
       if (engine.samples[0] !== builtIn) throw Error("Reset did not restore the original pad sound");
       await engine.dispose();
       return {

@@ -409,6 +409,7 @@ Features:
 - AI beat generation.
 - MIDI import/export.
   - Beat Lab exchanges individual 4/4 drum patterns as Standard MIDI Files. Import quantizes supported channel 10 hits to the first four bars. Export writes one pass of the active pattern at the master tempo.
+  - Beat Lab exports one pass of a draft or named arrangement as a Type 1 MIDI file with a shared tempo track and one named track per lane. Notes keep their placement, swing and microtiming on the common timeline.
 - Drum synthesis.
 - Custom basslines.
 - Virtual musical keyboard.

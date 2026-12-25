@@ -1,9 +1,60 @@
 import { describe, expect, it } from "vitest";
 import { generate } from "../packages/beat-engine/pattern";
 import {
+  exportArrangementMidi,
   exportPatternMidi,
   importPatternMidi,
 } from "../packages/beat-engine/pattern-midi";
+
+function midiTracks(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  expect(view.getUint32(0)).toBe(0x4d546864);
+  expect(view.getUint16(8)).toBe(1);
+  expect(view.getUint16(12)).toBe(480);
+  let cursor = 14;
+  return Array.from({ length: view.getUint16(10) }, () => {
+    expect(view.getUint32(cursor)).toBe(0x4d54726b);
+    const end = cursor + 8 + view.getUint32(cursor + 4);
+    cursor += 8;
+    const length = () => {
+      let value = 0;
+      let byte;
+      do {
+        byte = bytes[cursor++];
+        value = value * 128 + (byte & 127);
+      } while (byte & 128);
+      return value;
+    };
+    let tick = 0;
+    let name = "";
+    let microsecondsPerBeat = 0;
+    const hits: number[][] = [];
+    while (cursor < end) {
+      tick += length();
+      const status = bytes[cursor++];
+      if (status === 0xff) {
+        const meta = bytes[cursor++];
+        const size = length();
+        if (meta === 3)
+          name = new TextDecoder().decode(
+            bytes.subarray(cursor, cursor + size),
+          );
+        if (meta === 0x51)
+          microsecondsPerBeat =
+            bytes[cursor] * 65536 + bytes[cursor + 1] * 256 + bytes[cursor + 2];
+        cursor += size;
+        if (meta === 0x2f) break;
+      } else {
+        const pitch = bytes[cursor++];
+        const velocity = bytes[cursor++];
+        if (status === 0x99) hits.push([tick, pitch, velocity]);
+        else expect(status).toBe(0x89);
+      }
+    }
+    expect(cursor).toBe(end);
+    return { name, microsecondsPerBeat, hits, end: tick };
+  });
+}
 
 function midi(...tracks: number[][]) {
   return Uint8Array.from([
@@ -36,6 +87,58 @@ function midi(...tracks: number[][]) {
 }
 
 describe("Beat Lab MIDI files", () => {
+  it("writes one synchronized MIDI track per lane with entry repeats and cross-bar timing", () => {
+    const blank = () => {
+      const pattern = generate("House");
+      pattern.rows.forEach((row) => row.fill(false));
+      pattern.volumes.fill(1);
+      return pattern;
+    };
+    const swing = blank();
+    swing.rows[2][1] = true;
+    swing.swing = 0.5;
+    const early = blank();
+    early.rows[0][0] = true;
+    early.microtiming = [-0.05, ...Array(15).fill(0)];
+    const clap = blank();
+    clap.rows[3][0] = true;
+    const mix = { muted: false, solo: false, volume: 1, pan: 0 };
+    const file = exportArrangementMidi(
+      [
+        {
+          ...mix,
+          entries: [
+            { name: "Swing", pattern: swing, bars: 1 },
+            { name: "Early", pattern: early, bars: 2 },
+          ],
+          automation: [{ bar: 2, control: "volume", value: 0.5 }],
+        },
+        { ...mix, entries: [{ name: "Clap", pattern: clap, bars: 1 }] },
+        {
+          ...mix,
+          muted: true,
+          entries: [{ name: "Muted", pattern: clap, bars: 1 }],
+        },
+      ],
+      120,
+    );
+    const [conductor, first, second, muted] = midiTracks(file);
+    expect(conductor.microsecondsPerBeat).toBe(500000);
+    expect(conductor.hits).toEqual([]);
+    expect(first.name).toBe("Track 1");
+    expect(first.hits).toEqual([
+      [180, 42, 127],
+      [1872, 36, 64],
+      [3792, 36, 64],
+    ]);
+    expect(second.name).toBe("Track 2");
+    expect(second.hits).toEqual([[0, 39, 127]]);
+    expect(muted.name).toBe("Track 3");
+    expect(muted.hits).toEqual([]);
+    expect([conductor, first, second, muted].map((track) => track.end)).toEqual(
+      [5760, 5760, 5760, 5760],
+    );
+  });
   it("restores the active loop length and exports audible notes with their effective velocities", () => {
     const source = generate("House", undefined, 32);
     source.volumes.fill(1);

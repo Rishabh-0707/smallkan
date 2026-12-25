@@ -290,6 +290,8 @@ To qualify repeated queue transitions, run `SMALLKAN_LIVE_SET=1 npm run test:rel
 
 Set `SMALLKAN_SILENT_SINK=1` with live-set mode to isolate Chromium’s audio graph from system output routing. This exercises the same timing and signal checks through Chromium’s silent sink. For device-route testing, run live-set mode with the system output. [Chromium Web Audio output documentation](https://developer.chrome.com/blog/audiocontext-setsinkid#render_audio_with_a_muted_audiocontext)
 
+The [Playback soak workflow](.github/workflows/playback-soak.yml) runs every Monday at 04:23 UTC and can also be started manually. It runs for 35 audio-clock minutes using Chromium’s silent sink and uploads JSON diagnostics. Beat Lab plays throughout while the decks repeat gapless handoffs and 2- and 4-second crossfades. Between transitions, the test changes the active deck’s playback rate and checks that key lock renders the original pitch alongside Beat Lab. It tracks key-lock startup probes separately and checks direct handoffs with key lock disengaged. To reproduce it locally, run `SMALLKAN_LIVE_SET=1 SMALLKAN_LIVE_SET_KEY_LOCK=1 SMALLKAN_SILENT_SINK=1 npm run test:reliability`.
+
 For an audible test through the current system output, run `SMALLKAN_LIVE_SET=1 SMALLKAN_PHYSICAL_OUTPUT=1 npm run test:reliability`. This enables Chromium’s physical output at low gain and requires a running output timestamp. Keep the output route stable for this qualification. A Bluetooth headset can change profiles when its microphone becomes active. [Apple’s Bluetooth audio support note](https://support.apple.com/en-us/102217)
 
 ### MIDI pads

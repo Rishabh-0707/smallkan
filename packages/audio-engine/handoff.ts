@@ -8,6 +8,8 @@ export function handoffCue(
   incoming: Track,
   latestCue: number,
   alignPhrases = false,
+  outgoingPhrases: readonly number[] = [],
+  incomingPhrases: readonly number[] = [],
 ) {
   if (
     !outgoing.bpm ||
@@ -18,16 +20,32 @@ export function handoffCue(
     return 0;
   const outgoingBeat = beatAt(outgoing, outgoingPosition);
   const introBeat = beatAt(incoming, 0);
+  const cueFor = (phase: number, beats: number) => {
+    const beat = phase + beats * Math.ceil((introBeat - phase - 1e-9) / beats);
+    return Math.max(0, timeAtBeat(incoming, beat));
+  };
+  if (alignPhrases) {
+    let outgoingAnchor = 0;
+    let distance = 48;
+    for (const marker of outgoingPhrases) {
+      if (Math.abs(marker - outgoingBeat) >= distance) continue;
+      distance = Math.abs(marker - outgoingBeat);
+      outgoingAnchor = marker;
+    }
+    const incomingAnchor =
+      incomingPhrases.find((marker) => marker - introBeat <= 32) ?? 0;
+    const detectedCue = cueFor(
+      outgoingBeat - outgoingAnchor + incomingAnchor,
+      16,
+    );
+    if (detectedCue < latestCue) return detectedCue;
+    const gridCue = cueFor(outgoingBeat, 16);
+    if (gridCue < latestCue) return gridCue;
+  }
   // Use the earliest matching cue inside the media. A short intro or fade
   // may leave room for a beat match only.
-  for (const beats of alignPhrases ? [16, 1] : [1]) {
-    const beat =
-      outgoingBeat +
-      beats * Math.ceil((introBeat - outgoingBeat - 1e-9) / beats);
-    const cue = Math.max(0, timeAtBeat(incoming, beat));
-    if (cue < latestCue) return cue;
-  }
-  return 0;
+  const cue = cueFor(outgoingBeat, 1);
+  return cue < latestCue ? cue : 0;
 }
 export function handoffPlan(
   now: number,

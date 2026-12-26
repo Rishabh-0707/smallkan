@@ -1,4 +1,5 @@
 import { handoffPlan, handoffCurves, handoffCue } from "./handoff";
+import { detectPhraseBoundaries } from "./phrases";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
@@ -694,11 +695,33 @@ export class WebAudioEngine implements AudioEngine {
     const buffer = await this.ctx.decodeAudioData(await read());
     if (ch.revision !== rev || !accept() || this.ctx.state === "closed")
       return false;
+    this.preparePhrases(t, buffer);
     ch.install(t, buffer);
     return true;
   }
-  async prepare(read: () => Promise<ArrayBuffer>) {
-    return this.ctx.decodeAudioData(await read());
+  async prepare(read: () => Promise<ArrayBuffer>, track?: Track) {
+    const buffer = await this.ctx.decodeAudioData(await read());
+    if (track) this.preparePhrases(track, buffer);
+    return buffer;
+  }
+  private phraseCache = new WeakMap<
+    AudioBuffer,
+    { track: Track; beats: readonly number[] }
+  >();
+  private cachedPhrases(track: Track, buffer: AudioBuffer) {
+    const entry = this.phraseCache.get(buffer);
+    if (entry &&
+        entry.track.bpm === track.bpm &&
+        entry.track.firstBeat === track.firstBeat &&
+        entry.track.tempoChanges === track.tempoChanges)
+      return entry.beats;
+  }
+  preparePhrases(track: Track, buffer: AudioBuffer): readonly number[] {
+    const cached = this.cachedPhrases(track, buffer);
+    if (cached) return cached;
+    const beats = detectPhraseBoundaries(track, buffer);
+    this.phraseCache.set(buffer, { track, beats });
+    return beats;
   }
   private handoff: {
     from: DeckID;
@@ -770,6 +793,8 @@ export class WebAudioEngine implements AudioEngine {
                 (incomingReserve * out.followBpm) / 60,
             ),
             alignPhrases,
+            alignPhrases ? this.cachedPhrases(out.track, out.buffer!) : undefined,
+            alignPhrases ? this.cachedPhrases(track, buffer) : undefined,
           )
         : 0;
     incoming.install(track, buffer);

@@ -227,7 +227,7 @@ export const preloadedQueue = new PreloadedQueue({
     return saved.data.queue[0];
   },
   track: (id) => state().tracks.find((t) => t.id === id),
-  decode: (track) => audio.prepare(() => bytesFor(track)),
+  decode: (track) => audio.prepare(() => bytesFor(track), track),
   consume: (id) => changePreparation({ type: "consumeHead", id }),
   remaining: (id) => audio.handoffRemaining(id),
   schedule: (id, track, buffer, seconds, done) => {
@@ -321,6 +321,7 @@ function upsert(t: Track) {
       previous.bpm !== t.bpm || previous.firstBeat !== t.firstBeat ||
       JSON.stringify(previous.tempoChanges ?? []) !== JSON.stringify(t.tempoChanges ?? [])
     )) armQueue(null);
+    if (channel.buffer) audio.preparePhrases(t, channel.buffer);
     channel.track = t;
   }
   refresh();

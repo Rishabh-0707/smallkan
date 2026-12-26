@@ -28,7 +28,7 @@ export async function exerciseLiveSet(
     status: "Manual",
     tempoChanges: withKeyLock
       ? [
-          { time: 3, bpm: 116 - 6 * index },
+          { time: 2.1, bpm: 116 - 6 * index },
           { time: 9.5, bpm: 110 + 4 * index },
           { time: 12.2, bpm: 114 - 6 * index },
         ]
@@ -101,7 +101,7 @@ export async function exerciseLiveSet(
     failedProbe,
   });
   const masterBpm = 120;
-  const verifiedRates = new Set<number>();
+  const verifiedRates = { A: new Set<number>(), B: new Set<number>() };
   let overlapPitch = false;
   let audibleStart = 0;
   let audibleEnd = 0;
@@ -127,12 +127,13 @@ export async function exerciseLiveSet(
         throw Error("Live-set deck order changed");
       if (withKeyLock) {
         const metrics = engine.channels[from].keyLockMetrics;
-        if (verifiedRates.size < 2 || !metrics || metrics.blocks < 200)
+        const rates = verifiedRates[from];
+        if (rates.size < 2 || !metrics || metrics.blocks < 200)
           throw Error(
-            "Key lock did not preserve pitch across mapped playback rates",
+            `Incomplete pitch verification for deck ${from} at handoff ${ordinal + 1} (${rates.size} mapped rates)`,
           );
         layered.keyLockPasses++;
-        layered.mappedRateChanges += verifiedRates.size - 1;
+        layered.mappedRateChanges += rates.size - 1;
         layered.keyLockBlocks += metrics.blocks;
         layered.keyLockShortBlocks += metrics.shortBlocks;
       }
@@ -188,12 +189,12 @@ export async function exerciseLiveSet(
         ordinal++;
         head = { id: String(ordinal), trackId: tracks[(ordinal + 1) % 2].id };
         pending = false;
-        verifiedRates.clear();
         overlapPitch = false;
         done();
         queue.seconds = [0, 2, 4][ordinal % 3];
       });
       if (withKeyLock) {
+        verifiedRates[to].clear();
         const incoming = engine.channels[to];
         audibleStart = incoming.started + incoming.keyLockDelay;
         audibleEnd = engine.channels[from].endTime;
@@ -328,7 +329,6 @@ export async function exerciseLiveSet(
           const hz = positiveCrossingFrequency(pitchSamples, ctx.sampleRate);
           return Math.abs(hz / (220 + index * 110) - 1) < 0.03;
         });
-        const activeIndex = ordinal % 2;
         const followingRates = Object.values(engine.channels).map((channel) => {
           const sourceBpm = channel.track && tempoAt(channel.track, channel.at);
           return (
@@ -337,8 +337,12 @@ export async function exerciseLiveSet(
             Math.abs(channel.currentRate - masterBpm / sourceBpm) < 1e-6
           );
         });
-        if (followingRates[activeIndex] && originalPitch[activeIndex])
-          verifiedRates.add(engine.channels[active].currentRate);
+        for (const [index, id] of (["A", "B"] as const).entries()) {
+          // The incoming deck can pass its first tempo change before it takes
+          // ownership, so carry its already audible pitch probes forward.
+          if (followingRates[index] && originalPitch[index])
+            verifiedRates[id].add(engine.channels[id].currentRate);
+        }
         if (
           pending &&
           originalPitch.every(Boolean) &&

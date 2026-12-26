@@ -5,6 +5,10 @@ it("plans a shared end boundary and equal-power fade", () => {
   expect(handoffPlan(1, 10, 2)).toEqual({ start: 8, end: 10, duration: 2 });
   expect(handoffPlan(1, 10, 0).start).toBe(10);
   expect(() => handoffPlan(1, 1.01, 2)).toThrow();
+  expect(() => handoffPlan(1, 1.3, 0, 0.2)).toThrow();
+  const locked = handoffPlan(1, 3.2, 2, 0.2);
+  expect(locked.start - 0.2).toBeCloseTo(1.1);
+  expect(locked.end).toBe(3.2);
   const c = handoffCurves("A");
   for (let i = 0; i < 129; i++)
     expect(c.A[i] ** 2 + c.B[i] ** 2).toBeCloseTo(1);

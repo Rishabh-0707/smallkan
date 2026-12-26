@@ -5,6 +5,8 @@ export async function verifyKeyLock(page) {
   return page.evaluate(async () => {
     const { registerKeyLock, KeyLockNode } =
       await import("/packages/audio-engine/key-lock.ts");
+    const { keyLockDelayFrames } =
+      await import("/packages/audio-engine/key-lock-timing.ts");
     const results = [];
     for (const rate of [0.75, 0.8, 1.2, 1.25]) {
       for (const locked of [false, true]) {
@@ -60,15 +62,17 @@ export async function verifyKeyLock(page) {
                 JSON.stringify({ rate, locked, c, frequency, expected }),
             );
         }
+        const firstFrame = output
+          .getChannelData(0)
+          .findIndex((v) => Math.abs(v) > 1e-5);
+        if (locked && Math.abs(firstFrame - keyLockDelayFrames(sr)) >= 128)
+          throw Error("Key-lock output did not start at the expected frame");
         if (key) await key.dispose();
         results.push({
           rate,
           locked,
           frequencies,
-          firstAudibleMs:
-            (output.getChannelData(0).findIndex((v) => Math.abs(v) > 1e-5) /
-              sr) *
-            1000,
+          firstAudibleMs: (firstFrame / sr) * 1000,
         });
       }
     }

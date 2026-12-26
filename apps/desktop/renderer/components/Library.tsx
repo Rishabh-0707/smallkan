@@ -80,7 +80,8 @@ export function Library({ full = false }: { full?: boolean }) {
     queueLoading = useStudio((s) => s.queueLoading),
     autoQueue = useStudio((s) => s.autoQueue),
     autoQueueBusy = useStudio((s) => s.autoQueueBusy),
-    queueBlend = useStudio((s) => s.queueBlend);
+    queueBlend = useStudio((s) => s.queueBlend),
+    queuePhrase = useStudio((s) => s.queuePhrase);
   useStudio((s) => s.rev);
   const [q, setQ] = useState(""),
     [tab, setTab] = useState("All tracks"),
@@ -342,6 +343,16 @@ export function Library({ full = false }: { full?: boolean }) {
             </select>
           </label>
         )}
+        {tab === "Queue" && queueBlend >= 0 && (
+          <label>
+            <input
+              type="checkbox"
+              checked={queuePhrase}
+              onChange={(e) => armQueue(null, queueBlend, e.target.checked)}
+            />{" "}
+            Align 4-bar phrases
+          </label>
+        )}
         {tab === "Queue" &&
           deckIDs.map((id) => (
             <button
@@ -364,8 +375,10 @@ export function Library({ full = false }: { full?: boolean }) {
           loads remove the queue entry. Automatic progression starts the next
           track on a natural ending of the chosen deck. Loops keep playing;
           sequential loading can leave a gap. Preloaded modes alternate decks,
-          use an idle destination and direct playback, and take control of the
-          crossfader. Media must decode before the deadline. It reopens off.
+          use an idle destination, and take control of the crossfader. Phrase
+          alignment uses Follow master and the decks’ first beats, and can
+          skip part of an intro.
+          Media must decode before the deadline. Progression reopens off.
         </p>
       )}
       {playlist && (

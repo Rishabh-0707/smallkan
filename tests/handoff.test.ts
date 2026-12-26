@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import {
   handoffPlan,
   handoffCurves,
-  handoffBeatCue,
+  handoffCue,
 } from "../packages/audio-engine/handoff";
 import { beatAt } from "../packages/audio-engine/grid";
 import type { Track } from "../packages/music-library/types";
@@ -27,20 +27,28 @@ it("cues the earliest matching phase on different grids and preserves the start 
     tempoChanges: [{ time: 1, bpm: 90 }],
   } as Track;
   const outgoingPosition = 1.5;
-  const cue = handoffBeatCue(outgoing, outgoingPosition, incoming, 1);
+  const cue = handoffCue(outgoing, outgoingPosition, incoming, 1);
   expect(cue).toBeCloseTo(0.125);
   expect(
     beatAt(outgoing, outgoingPosition) - beatAt(incoming, cue),
   ).toBeCloseTo(3);
-  expect(handoffBeatCue(outgoing, outgoingPosition, incoming, 0.1)).toBe(0);
+  expect(handoffCue(outgoing, outgoingPosition, incoming, 0.1)).toBe(0);
   expect(
-    handoffBeatCue(
-      outgoing,
-      outgoingPosition,
-      { ...incoming, firstBeat: null },
-      1,
-    ),
+    handoffCue(outgoing, outgoingPosition, { ...incoming, firstBeat: null }, 1),
   ).toBe(0);
+});
+it("matches a 16-beat phrase on changing grids and falls back to one beat when the fade needs more audio", () => {
+  const incoming = {
+    bpm: 120,
+    firstBeat: 0.25,
+    tempoChanges: [{ time: 2.25, bpm: 90 }],
+  } as Track;
+  const outgoing = { bpm: 120, firstBeat: 0 } as Track;
+  const cue = handoffCue(outgoing, 11.5, incoming, 6, true);
+  expect(cue).toBeCloseTo(4.25);
+  expect(beatAt(outgoing, 11.5) - beatAt(incoming, cue)).toBeCloseTo(16);
+  expect(handoffCue(outgoing, 11.5, incoming, 1, true)).toBeCloseTo(0.25);
+  expect(handoffCue(outgoing, 11.5, incoming, 0.1, true)).toBe(0);
 });
 it("preloads once, validates the head and schedules only near the boundary", async () => {
   let remaining = 20,

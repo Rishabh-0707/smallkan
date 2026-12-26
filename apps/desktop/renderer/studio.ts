@@ -144,6 +144,7 @@ interface State {
   autoQueue: DeckID | null;
   autoQueueBusy: boolean;
   queueBlend: number;
+  queuePhrase: boolean;
   rev: number;
   tracks: Track[];
   view: View;
@@ -169,6 +170,7 @@ export const useStudio = create<State>(() => ({
   autoQueue: null,
   autoQueueBusy: false,
   queueBlend: -1,
+  queuePhrase: false,
   rev: 0,
   tracks: [],
   view: "Mix Studio",
@@ -229,11 +231,15 @@ export const preloadedQueue = new PreloadedQueue({
   consume: (id) => changePreparation({ type: "consumeHead", id }),
   remaining: (id) => audio.handoffRemaining(id),
   schedule: (id, track, buffer, seconds, done) => {
-    const to = audio.scheduleHandoff(id, track, buffer, seconds, () => {
-      snapshot();
-      refresh();
-      done();
-    });
+    const to = audio.scheduleHandoff(
+      id, track, buffer, seconds,
+      () => {
+        snapshot();
+        refresh();
+        done();
+      },
+      state().queuePhrase,
+    );
     const cues = readSaved<(number | null)[]>("cues." + track.id, []);
     if (cues.length === 4) audio.channels[to].cues = cues;
     snapshot();
@@ -245,10 +251,14 @@ export const preloadedQueue = new PreloadedQueue({
   changed: (autoQueue) => patch({ autoQueue }),
   notice: notify,
 });
-export function armQueue(deck: DeckID | null, blend = state().queueBlend) {
+export function armQueue(
+  deck: DeckID | null,
+  blend = state().queueBlend,
+  alignPhrases = state().queuePhrase,
+) {
   queueProgression.arm(null);
   preloadedQueue.arm(null);
-  patch({ queueBlend: blend });
+  patch({ queueBlend: blend, queuePhrase: alignPhrases });
   if (blend < 0) queueProgression.arm(deck);
   else preloadedQueue.arm(deck, blend);
 }

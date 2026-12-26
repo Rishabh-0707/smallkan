@@ -14,7 +14,7 @@ export async function exerciseLiveSet(
   const ctx = engine.ctx as AudioContext & {
     readonly sinkId?: string | { readonly type: "none" };
   };
-  const clipSeconds = 14;
+  const clipSeconds = withKeyLock ? 18.6 : 14;
   const tracks: Track[] = [0, 1].map((index) => ({
     id: "live-set-" + index,
     title: "Live set fixture " + index,
@@ -31,6 +31,8 @@ export async function exerciseLiveSet(
           { time: 2.1, bpm: 116 - 6 * index },
           { time: 9.5, bpm: 110 + 4 * index },
           { time: 12.2, bpm: 114 - 6 * index },
+          { time: 15.7, bpm: 112 - 2 * index },
+          { time: 17.2, bpm: 108 + 8 * index },
         ]
       : undefined,
   }));
@@ -44,8 +46,13 @@ export async function exerciseLiveSet(
     for (let i = 0; i < samples.length; i++) {
       const t = i / ctx.sampleRate;
       const beat = withKeyLock ? beatAt(track, t) : 0;
+      const beatIndex = Math.floor(beat);
       const amplitude =
-        withKeyLock && beat - Math.floor(beat) < 0.1 ? 0.4 : 0.16;
+        withKeyLock && beat - beatIndex < 0.1
+          ? beatIndex % 16 === 0
+            ? 0.7
+            : 0.4
+          : 0.16;
       samples[i] = amplitude * Math.sin(2 * Math.PI * (220 + index * 110) * t);
     }
     return buffer;
@@ -87,6 +94,10 @@ export async function exerciseLiveSet(
     maxBoundaryPhaseError: 0,
     maxOverlapPhaseError: 0,
     maxRenderedBeatSeparationMs: 0,
+    phraseAlignedGapless: 0,
+    phraseAlignedCrossfades: 0,
+    maxPhrasePhaseError: 0,
+    maxRenderedPhraseSeparationMs: 0,
   };
   const snapshot = () => ({
     elapsed: ctx.currentTime - started,
@@ -106,12 +117,13 @@ export async function exerciseLiveSet(
   let audibleStart = 0;
   let audibleEnd = 0;
   const renderedBeats: number[][] = [[], []];
-  const phaseErrorAt = (time: number) => {
+  const renderedPhrases: number[][] = [[], []];
+  const phaseErrorAt = (time: number, cycle = 1) => {
     const [a, b] = Object.values(engine.channels).map((channel) =>
       beatAt(channel.track!, channel.audiblePositionAt(time)),
     );
     const distance = a - b;
-    return Math.abs(distance - Math.round(distance));
+    return Math.abs(distance - cycle * Math.round(distance / cycle));
   };
   let probe: AudioWorkletNode | undefined;
   let finishProbe: (() => void) | undefined;
@@ -138,61 +150,91 @@ export async function exerciseLiveSet(
         layered.keyLockShortBlocks += metrics.shortBlocks;
       }
       pending = true;
-      const to = engine.scheduleHandoff(from, track, buffer, fade, () => {
-        if (withKeyLock) {
-          if (
-            !Object.values(engine.channels).every((channel) => channel.keyLock)
-          )
-            transitionError = "Key lock was released during a handoff";
-          if (fade === 0) layered.lockedGapless++;
-          else if (overlapPitch) layered.lockedCrossfades++;
-          else
-            transitionError =
-              "Both locked pitches were not rendered during a crossfade";
-          if (
-            Object.values(engine.channels).every(
-              (channel) => channel.followBpm === masterBpm,
-            )
-          ) {
-            if (fade === 0) layered.followedGapless++;
-            else if (overlapPitch) layered.followedCrossfades++;
-          } else
-            transitionError = "Tempo following was released during a handoff";
-          if (fade === 0) layered.phaseAlignedGapless++;
-          else {
-            const [first, second] = renderedBeats.map((beats) =>
-              beats.filter(
-                (time) =>
-                  time >= audibleStart + 0.15 && time <= audibleEnd - 0.15,
-              ),
-            );
-            const separations = first
-              .map((time) =>
-                Math.min(...second.map((other) => Math.abs(other - time))),
+      const to = engine.scheduleHandoff(
+        from,
+        track,
+        buffer,
+        fade,
+        () => {
+          if (withKeyLock) {
+            if (
+              !Object.values(engine.channels).every(
+                (channel) => channel.keyLock,
               )
-              .filter((difference) => difference <= 0.06);
-            if (separations.length < 2)
-              transitionError = "Rendered crossfade beat markers did not align";
-            else {
-              layered.phaseAlignedCrossfades++;
-              layered.maxRenderedBeatSeparationMs = Math.max(
-                layered.maxRenderedBeatSeparationMs,
-                Math.max(...separations) * 1000,
+            )
+              transitionError = "Key lock was released during a handoff";
+            if (fade === 0) layered.lockedGapless++;
+            else if (overlapPitch) layered.lockedCrossfades++;
+            else
+              transitionError =
+                "Both locked pitches were not rendered during a crossfade";
+            if (
+              Object.values(engine.channels).every(
+                (channel) => channel.followBpm === masterBpm,
+              )
+            ) {
+              if (fade === 0) layered.followedGapless++;
+              else if (overlapPitch) layered.followedCrossfades++;
+            } else
+              transitionError = "Tempo following was released during a handoff";
+            if (fade === 0) {
+              layered.phaseAlignedGapless++;
+              layered.phraseAlignedGapless++;
+            } else {
+              const [first, second] = renderedBeats.map((beats) =>
+                beats.filter(
+                  (time) =>
+                    time >= audibleStart + 0.15 && time <= audibleEnd - 0.15,
+                ),
               );
+              const separations = first
+                .map((time) =>
+                  Math.min(...second.map((other) => Math.abs(other - time))),
+                )
+                .filter((difference) => difference <= 0.06);
+              if (separations.length < 2)
+                transitionError =
+                  "Rendered crossfade beat markers did not align";
+              else {
+                layered.phaseAlignedCrossfades++;
+                layered.maxRenderedBeatSeparationMs = Math.max(
+                  layered.maxRenderedBeatSeparationMs,
+                  Math.max(...separations) * 1000,
+                );
+              }
+              const [phraseA, phraseB] = renderedPhrases.map((markers) =>
+                markers.find(
+                  (time) => time >= audibleStart && time <= audibleEnd - 0.15,
+                ),
+              );
+              const separation = Math.abs(
+                (phraseA ?? -Infinity) - (phraseB ?? Infinity),
+              );
+              if (separation > 0.06)
+                transitionError =
+                  "Rendered phrase downbeats did not align during the fade";
+              else {
+                layered.phraseAlignedCrossfades++;
+                layered.maxRenderedPhraseSeparationMs = Math.max(
+                  layered.maxRenderedPhraseSeparationMs,
+                  separation * 1000,
+                );
+              }
             }
           }
-        }
-        if (fade === 0) completed.gapless++;
-        else completed.crossfades++;
-        if (fade === 2) layered.twoSecondFades++;
-        if (fade === 4) layered.fourSecondFades++;
-        ordinal++;
-        head = { id: String(ordinal), trackId: tracks[(ordinal + 1) % 2].id };
-        pending = false;
-        overlapPitch = false;
-        done();
-        queue.seconds = [0, 2, 4][ordinal % 3];
-      });
+          if (fade === 0) completed.gapless++;
+          else completed.crossfades++;
+          if (fade === 2) layered.twoSecondFades++;
+          if (fade === 4) layered.fourSecondFades++;
+          ordinal++;
+          head = { id: String(ordinal), trackId: tracks[(ordinal + 1) % 2].id };
+          pending = false;
+          overlapPitch = false;
+          done();
+          queue.seconds = [0, 2, 4][ordinal % 3];
+        },
+        withKeyLock,
+      );
       if (withKeyLock) {
         verifiedRates[to].clear();
         const incoming = engine.channels[to];
@@ -206,6 +248,14 @@ export async function exerciseLiveSet(
         if (error > 0.003)
           transitionError =
             "Deck beat phases did not match at the handoff boundary";
+        const phraseError = phaseErrorAt(audibleStart, 16);
+        layered.maxPhrasePhaseError = Math.max(
+          layered.maxPhrasePhaseError,
+          phraseError,
+        );
+        if (phraseError > 0.003)
+          transitionError =
+            "Deck phrase positions did not match at the handoff boundary";
       }
       return to;
     },
@@ -243,6 +293,12 @@ export async function exerciseLiveSet(
         channel.meter.connect(probe, 0, index + 1);
       }
       probe.port.onmessage = ({ data }) => {
+        if (data.phrase) {
+          const markers = renderedPhrases[data.phrase.deck];
+          markers.push(data.phrase.time);
+          if (markers.length > 4) markers.shift();
+          return;
+        }
         if (data.beat) {
           const beats = renderedBeats[data.beat.deck];
           beats.push(data.beat.time);
@@ -362,6 +418,13 @@ export async function exerciseLiveSet(
           );
           if (error > 0.02)
             throw Error("Deck beat phases drifted during the crossfade");
+          const phraseError = phaseErrorAt(clock, 16);
+          layered.maxPhrasePhaseError = Math.max(
+            layered.maxPhrasePhaseError,
+            phraseError,
+          );
+          if (phraseError > 0.02)
+            throw Error("Deck phrase positions drifted during the crossfade");
         }
       }
       await queue.tick();
@@ -401,6 +464,8 @@ export async function exerciseLiveSet(
         layered.followedCrossfades !== completed.crossfades ||
         layered.phaseAlignedGapless !== completed.gapless ||
         layered.phaseAlignedCrossfades !== completed.crossfades ||
+        layered.phraseAlignedGapless !== completed.gapless ||
+        layered.phraseAlignedCrossfades !== completed.crossfades ||
         layered.deckBlocks < ((seconds - 1) * ctx.sampleRate) / 128 ||
         layered.silentDeckBlocks !== 0 ||
         layered.lockedBeatLabProbes === 0 ||

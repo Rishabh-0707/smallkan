@@ -1,13 +1,19 @@
 import { crossGains } from "./math";
-export function handoffPlan(now: number, end: number, seconds: number) {
+export function handoffPlan(
+  now: number,
+  end: number,
+  seconds: number,
+  preroll = 0,
+) {
   if (
-    ![now, end, seconds].every(Number.isFinite) ||
+    ![now, end, seconds, preroll].every(Number.isFinite) ||
+    preroll < 0 ||
     seconds < 0 ||
     seconds > 8 ||
-    end - now < 0.15
+    end - now < 0.15 + preroll
   )
     throw Error("Insufficient handoff scheduling lead");
-  const duration = Math.min(seconds, Math.max(0, end - now - 0.1));
+  const duration = Math.min(seconds, Math.max(0, end - now - 0.1 - preroll));
   return { start: end - duration, end, duration };
 }
 export function handoffCurves(from: "A" | "B") {

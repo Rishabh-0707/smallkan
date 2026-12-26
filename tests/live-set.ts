@@ -1,3 +1,4 @@
+import probeUrl from "./live-set-probe.ts?worker&url";
 import type { WebAudioEngine } from "../packages/audio-engine/engine";
 import type { DeckID, Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
@@ -62,7 +63,11 @@ export async function exerciseLiveSet(
     keyLockPasses: 0,
     keyLockBlocks: 0,
     keyLockShortBlocks: 0,
-    keyLockWarmupProbes: 0,
+    lockedGapless: 0,
+    lockedCrossfades: 0,
+    overlapPitchProbes: 0,
+    deckBlocks: 0,
+    silentDeckBlocks: 0,
   };
   const snapshot = () => ({
     elapsed: ctx.currentTime - started,
@@ -76,23 +81,44 @@ export async function exerciseLiveSet(
     outputTimestamp: ctx.getOutputTimestamp(),
     failedProbe,
   });
+  const testRate = 1.12;
+  let lockedPitch = false;
+  let overlapPitch = false;
+  let probe: AudioWorkletNode | undefined;
+  let finishProbe: (() => void) | undefined;
   const queue = new PreloadedQueue({
     head: async () => head,
     track: (id) => tracks.find((track) => track.id === id),
     decode: async (track) => fixtures[trackIndex(track)],
     consume: async (id) => id === head.id,
     restore: async () => true,
-    remaining: (id) => {
-      const channel = engine.channels[id];
-      return channel.playing && channel.buffer
-        ? (channel.buffer.duration - channel.at) / channel.currentRate
-        : null;
-    },
+    remaining: (id) => engine.handoffRemaining(id),
     schedule: (from, track, buffer, fade, done) => {
       if (from !== expectedDeck(ordinal))
         throw Error("Live-set deck order changed");
+      if (withKeyLock) {
+        const metrics = engine.channels[from].keyLockMetrics;
+        if (!lockedPitch || !metrics || metrics.blocks < 200)
+          throw Error(
+            "Key lock did not render at the original pitch and changed playback rate",
+          );
+        layered.keyLockPasses++;
+        layered.keyLockBlocks += metrics.blocks;
+        layered.keyLockShortBlocks += metrics.shortBlocks;
+      }
       pending = true;
       return engine.scheduleHandoff(from, track, buffer, fade, () => {
+        if (withKeyLock) {
+          if (
+            !Object.values(engine.channels).every((channel) => channel.keyLock)
+          )
+            transitionError = "Key lock was released during a handoff";
+          if (fade === 0) layered.lockedGapless++;
+          else if (overlapPitch) layered.lockedCrossfades++;
+          else
+            transitionError =
+              "Both locked pitches were not rendered during a crossfade";
+        }
         if (fade === 0) completed.gapless++;
         else completed.crossfades++;
         if (fade === 2) layered.twoSecondFades++;
@@ -100,6 +126,8 @@ export async function exerciseLiveSet(
         ordinal++;
         head = { id: String(ordinal), trackId: tracks[(ordinal + 1) % 2].id };
         pending = false;
+        lockedPitch = overlapPitch = false;
+        if (withKeyLock) engine.set(expectedDeck(ordinal), "rate", testRate);
         done();
         queue.seconds = [0, 2, 4][ordinal % 3];
       });
@@ -114,7 +142,8 @@ export async function exerciseLiveSet(
     engine.channels.A.install(tracks[0], fixtures[0]);
     engine.mix(0);
     if (withKeyLock) {
-      engine.set("A", "rate", 1.12);
+      await ctx.audioWorklet.addModule(probeUrl);
+      engine.set("A", "rate", testRate);
       engine.onKeyLockError = (message) => {
         transitionError = message;
       };
@@ -123,6 +152,20 @@ export async function exerciseLiveSet(
     await engine.toggle("A");
     await engine.sequenceToggle();
     if (!withKeyLock) await engine.metronomeToggle();
+    if (withKeyLock) {
+      // Only the first manually started deck needs to prime before the test.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      probe = new AudioWorkletNode(ctx, "smallkan-live-set-probe", {
+        numberOfOutputs: 0,
+      });
+      for (const channel of Object.values(engine.channels))
+        channel.cross.connect(probe);
+      probe.port.onmessage = ({ data }) => {
+        layered.deckBlocks = data.blocks;
+        layered.silentDeckBlocks = data.silentBlocks;
+        if (data.final) finishProbe?.();
+      };
+    }
     // Probe the deck mix independently of the metronome and drum bus.
     const meter = ctx.createAnalyser();
     meter.fftSize = 256;
@@ -146,18 +189,14 @@ export async function exerciseLiveSet(
     started = previous = ctx.currentTime;
     previousWall = performance.now();
     const deadline = previousWall + (seconds + 10) * 1000;
-    let lockedOrdinal = 0;
-    let lockStarted = started;
     let lastBeatLabSignal = started;
-    let lockedBeatLabStart = 0;
-    let lockedPitch = false;
-    const pitchMeter = ctx.createAnalyser();
-    pitchMeter.fftSize = 4096;
-    const pitchSamples = new Float32Array(pitchMeter.fftSize);
-    if (withKeyLock) {
-      for (const channel of Object.values(engine.channels))
-        channel.cross.connect(pitchMeter);
-    }
+    const pitchMeters = Object.values(engine.channels).map((channel) => {
+      const pitchMeter = ctx.createAnalyser();
+      pitchMeter.fftSize = 4096;
+      if (withKeyLock) channel.cross.connect(pitchMeter);
+      return pitchMeter;
+    });
+    const pitchSamples = new Float32Array(4096);
     let nextReport = 60;
     while (ctx.currentTime - started < seconds) {
       await new Promise((resolve) => setTimeout(resolve, 75));
@@ -180,76 +219,62 @@ export async function exerciseLiveSet(
       previousWall = wall;
       if (transitionError) throw Error(transitionError);
       const active = expectedDeck(ordinal);
-      const channel = engine.channels[active];
       if (withKeyLock) {
         drums.getFloatTimeDomainData(drumSamples);
         if (drumSamples.some((value) => Math.abs(value) > 0.001)) {
           lastBeatLabSignal = clock;
           layered.beatLabProbes++;
-          if (channel.keyLock && clock - lockStarted >= 0.3)
-            layered.lockedBeatLabProbes++;
+          if (engine.channels[active].keyLock) layered.lockedBeatLabProbes++;
         }
         if (!engine.sequence || clock - lastBeatLabSignal > 1)
           throw Error("Beat Lab signal stopped during live set");
-        if (lockedOrdinal !== ordinal) {
-          engine.set(active, "rate", 1.12);
-          await engine.setKeyLock(active, true);
-          lockedOrdinal = ordinal;
-          lockStarted = ctx.currentTime;
-          lockedPitch = false;
-          lockedBeatLabStart = layered.lockedBeatLabProbes;
-        }
-        if (channel.keyLock && clock - lockStarted >= 0.3) {
+        if (!engine.channels[active].keyLock || layered.silentDeckBlocks)
+          throw Error(
+            "Key lock was released or the deck mix had a silent render block",
+          );
+        const originalPitch = pitchMeters.map((pitchMeter, index) => {
           pitchMeter.getFloatTimeDomainData(pitchSamples);
           const hz = positiveCrossingFrequency(pitchSamples, ctx.sampleRate);
-          const expectedHz = active === "A" ? 220 : 330;
-          if (Math.abs(hz / expectedHz - 1) < 0.03) lockedPitch = true;
-          if (
-            (channel.buffer!.duration - channel.at) / channel.currentRate <=
-            queue.seconds + 1.5
-          ) {
-            const metrics = channel.keyLockMetrics;
-            if (
-              channel.currentRate !== 1.12 ||
-              !lockedPitch ||
-              !metrics ||
-              metrics.blocks < 200
-            )
-              throw Error(
-                "Key lock did not render at the original pitch and changed playback rate",
-              );
-            if (layered.lockedBeatLabProbes === lockedBeatLabStart)
-              throw Error("Beat Lab did not render during key lock");
-            layered.keyLockPasses++;
-            layered.keyLockBlocks += metrics.blocks;
-            layered.keyLockShortBlocks += metrics.shortBlocks;
-            // The queue's sample-timed handoff requires two direct decks.
-            await engine.setKeyLock(active, false);
-          }
+          return Math.abs(hz / (220 + index * 110) - 1) < 0.03;
+        });
+        const activeIndex = ordinal % 2;
+        if (
+          engine.channels[active].currentRate === testRate &&
+          originalPitch[activeIndex]
+        )
+          lockedPitch = true;
+        if (
+          pending &&
+          originalPitch.every(Boolean) &&
+          Object.values(engine.channels).every(
+            (channel) => channel.keyLockMetrics,
+          )
+        ) {
+          overlapPitch = true;
+          layered.overlapPitchProbes++;
         }
       }
       await queue.tick();
       if (!pending && !engine.channels[expectedDeck(ordinal)].playing)
         throw Error("Live set lost its active deck");
       meter.getFloatTimeDomainData(samples);
-      if (samples.some((value) => Math.abs(value) > 0.0001)) {
-        checks++;
-        signalChecks++;
-      } else if (
-        withKeyLock &&
-        channel.keyLock &&
-        ctx.currentTime - lockStarted < 0.3
-      ) {
-        layered.keyLockWarmupProbes++;
-      } else {
-        checks++;
-        throw Error("Deck mix was silent during live set");
-      }
+      checks++;
+      if (samples.some((value) => Math.abs(value) > 0.0001)) signalChecks++;
+      else throw Error("Deck mix was silent during live set");
       if (clock - started >= nextReport) {
         await report(snapshot());
         nextReport += 60;
       }
     }
+    if (probe) {
+      const flushed = new Promise<void>((resolve) => {
+        finishProbe = resolve;
+      });
+      probe.port.postMessage("report");
+      await flushed;
+      probe.port.close();
+    }
+    if (transitionError) throw Error(transitionError);
     if (
       !completed.gapless ||
       !completed.crossfades ||
@@ -260,6 +285,11 @@ export async function exerciseLiveSet(
     if (
       withKeyLock &&
       (layered.keyLockPasses < ordinal ||
+        layered.lockedGapless !== completed.gapless ||
+        layered.lockedCrossfades !== completed.crossfades ||
+        layered.deckBlocks < ((seconds - 1) * ctx.sampleRate) / 128 ||
+        layered.silentDeckBlocks !== 0 ||
+        layered.lockedBeatLabProbes === 0 ||
         !layered.twoSecondFades ||
         !layered.fourSecondFades)
     )

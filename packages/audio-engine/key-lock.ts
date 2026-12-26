@@ -15,11 +15,12 @@ export class KeyLockNode extends AudioWorkletNode {
     null;
   private disposing: Promise<void> | undefined;
   private finishDispose: (() => void) | undefined;
-  constructor(context: BaseAudioContext) {
+  constructor(context: BaseAudioContext, sourceStart = context.currentTime) {
     super(context, "smallkan-key-lock", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [2],
+      processorOptions: { sourceStart },
     });
     this.rate = this.parameters.get("playbackRate")!;
     this.port.onmessage = (event) => {

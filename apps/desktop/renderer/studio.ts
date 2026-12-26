@@ -227,23 +227,7 @@ export const preloadedQueue = new PreloadedQueue({
   track: (id) => state().tracks.find((t) => t.id === id),
   decode: (track) => audio.prepare(() => bytesFor(track)),
   consume: (id) => changePreparation({ type: "consumeHead", id }),
-  remaining: (id) => {
-    const from = audio.channels[id],
-      to = audio.channels[id === "A" ? "B" : "A"];
-    if (
-      from.loop ||
-      from.followBpm !== null ||
-      from.keyLock ||
-      to.playing ||
-      to.keyLock
-    )
-      throw Error(
-        "Requires direct playback, no loop/follow/key lock, and an idle destination",
-      );
-    return from.playing && from.buffer
-      ? (from.buffer.duration - from.at) / from.settings.rate
-      : null;
-  },
+  remaining: (id) => audio.handoffRemaining(id),
   schedule: (id, track, buffer, seconds, done) => {
     const to = audio.scheduleHandoff(id, track, buffer, seconds, () => {
       snapshot();

@@ -2539,7 +2539,7 @@ A strict qualification gate now checks full-duration clock, signal, timing and d
 
 ## Implemented increment · preloaded handoffs
 
-Opt-in one-head preloading, shared audio-clock source boundaries and automatic equal-power fades support alternating direct-playback decks. Manual takeover, unavailable media, head conflicts and missed deadlines stop or cancel automation safely. Key-locked transitions prime the incoming processor before its audible boundary and include the outgoing processor’s drain time. Follow master carries to compatible queued tracks using their tempo maps. The source-end forecast integrates the complete non-looping rate plan, including rate changes during the fade. Device/perceptual gaplessness, beat-phase and phrase alignment, and intelligent set selection remain future requirements.
+Opt-in one-head preloading, shared audio-clock source boundaries and automatic equal-power fades support alternating direct-playback decks. Manual takeover, unavailable media, head conflicts and missed deadlines stop or cancel automation safely. Key-locked transitions prime the incoming processor before its audible boundary and include the outgoing processor’s drain time. Follow master carries to compatible queued tracks using their tempo maps. The source-end forecast integrates the complete non-looping rate plan, including rate changes during the fade. When both decks follow and their first beats are known, the incoming cue matches the outgoing deck’s audible beat phase at the transition boundary. Cues preserve as much of the intro as possible and fall back to the track start when the grid or fade length prevents alignment. Device/perceptual gaplessness, phrase alignment and intelligent set selection remain future requirements.
 
 ## Correctness increment · immediate rhythm replanning
 
@@ -2557,7 +2557,7 @@ Live pad overdub records enabled notes on the nearest swung sixteenth of the act
 
 The live-set reliability mode repeatedly exercises preloaded gapless handoffs and timed crossfades throughout a 35-minute direct-deck interval. Continuous following avoids rebuilding fresh native automation plans. The explicit Resume audio action can cycle a frozen running context while preserving the loaded decks. Product scope includes repeated and hardware qualification beyond this automated fixture.
 
-Weekly and manually dispatched CI runs qualify 35 audio-clock minutes in Chromium with Beat Lab running throughout. The fixture verifies changed-rate pitch and keeps master tempo following and key lock active through gapless and crossfaded transitions on changing tempo maps. It measures both deck signals during fades and checks the deck mix for silent render blocks while monitoring Beat Lab independently. Physical output remains covered by device tests.
+Weekly and manually dispatched CI runs qualify 35 audio-clock minutes in Chromium with Beat Lab running throughout. The fixture verifies changed-rate pitch and keeps master tempo following and key lock active through gapless and crossfaded transitions on changing tempo maps. It verifies beat phase at both types of handoff, measures rendered beat markers from both decks during fades and checks the deck mix for silent render blocks while monitoring Beat Lab independently. Physical output remains covered by device tests.
 
 ## Playback recovery increment
 

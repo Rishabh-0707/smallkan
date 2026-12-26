@@ -1,4 +1,27 @@
 import { crossGains } from "./math";
+import { beatAt, timeAtBeat } from "./grid";
+import type { Track } from "../music-library/types";
+
+export function handoffBeatCue(
+  outgoing: Track,
+  outgoingPosition: number,
+  incoming: Track,
+  latestCue: number,
+) {
+  if (
+    !outgoing.bpm ||
+    outgoing.firstBeat === null ||
+    !incoming.bpm ||
+    incoming.firstBeat === null
+  )
+    return 0;
+  const outgoingBeat = beatAt(outgoing, outgoingPosition);
+  const introBeat = beatAt(incoming, 0);
+  // Select the first matching phase inside the media, including any pickup.
+  const beat = outgoingBeat + Math.ceil(introBeat - outgoingBeat - 1e-9);
+  const cue = Math.max(0, timeAtBeat(incoming, beat));
+  return cue < latestCue ? cue : 0;
+}
 export function handoffPlan(
   now: number,
   end: number,

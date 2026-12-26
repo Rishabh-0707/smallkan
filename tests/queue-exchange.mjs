@@ -172,9 +172,13 @@ export async function queueExchangeChecks(page, desktop) {
   await page.getByLabel("Queue Night Transit", { exact: true }).click();
   await page.getByRole("button", { name: "Queue", exact: true }).click();
   await page.getByLabel("Queue handoff", { exact: true }).selectOption("2");
-  await page
-    .getByLabel("Automatic queue progression", { exact: true })
-    .selectOption("A");
+  const level = page.getByLabel("Experience level", { exact: true });
+  const previousLevel = await level.inputValue();
+  await level.selectOption("Intermediate");
+  await page.getByLabel("Follow master Deck A", { exact: true }).click();
+  const lockA = page.getByLabel("Key lock Deck A", { exact: true });
+  await lockA.click();
+  await page.locator('[aria-label="Key lock Deck A"][aria-pressed="true"]').waitFor();
   await page.getByLabel("Play Deck A", { exact: true }).click();
   // Seeking takes manual ownership, so rearm only after positioning near the end.
   await page.getByLabel("Seek Deck A", { exact: true }).evaluate((input) => {
@@ -189,11 +193,10 @@ export async function queueExchangeChecks(page, desktop) {
     .selectOption("A");
   await page.getByLabel("Pause Deck B", { exact: true }).waitFor();
   await page.waitForFunction(() =>
-    ["B", "off"].includes(
-      document.querySelector('[aria-label="Automatic queue progression"]')
-        .value,
-    ),
+    document.querySelector('[aria-label="Automatic queue progression"]').value === "B",
   );
+  for (const label of ["Follow master Deck B", "Key lock Deck B"])
+    assert.equal(await page.getByLabel(label, { exact: true }).getAttribute("aria-pressed"), "true");
   await page
     .getByLabel("Automatic queue progression", { exact: true })
     .selectOption("off");
@@ -210,8 +213,9 @@ export async function queueExchangeChecks(page, desktop) {
     0,
   );
   console.log(
-    "PASS · preloaded two-second crossfade alternates deck ownership and consumes the exact head",
+    "PASS · preloaded crossfade preserves tempo following and key lock, alternates decks and consumes the exact head",
   );
+  await level.selectOption(previousLevel);
   await page.reload();
   await page.getByText("Workspace ready", { exact: true }).waitFor();
   await page.getByTitle("Music Library", { exact: true }).click();

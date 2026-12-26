@@ -304,8 +304,15 @@ function upsert(t: Track) {
       ? s.tracks.map((x) => (x.id === t.id ? t : x))
       : [...s.tracks, t],
   }));
-  for (const id of deckIDs)
-    if (audio.channels[id].track?.id === t.id) audio.channels[id].track = t;
+  for (const id of deckIDs) {
+    const channel = audio.channels[id], previous = channel.track;
+    if (previous?.id !== t.id) continue;
+    if (preloadedQueue.deck && channel.playing && channel.followBpm !== null && (
+      previous.bpm !== t.bpm || previous.firstBeat !== t.firstBeat ||
+      JSON.stringify(previous.tempoChanges ?? []) !== JSON.stringify(t.tempoChanges ?? [])
+    )) armQueue(null);
+    channel.track = t;
+  }
   refresh();
 }
 export async function correct(

@@ -2,7 +2,12 @@ import { handoffPlan, handoffCurves } from "./handoff";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
-import { canFollow, followPlan, type RatePoint } from "./follow";
+import {
+  canFollow,
+  followPlan,
+  linearFollowPlan,
+  type RatePoint,
+} from "./follow";
 import { AudioDiagnostics } from "./diagnostics";
 import { gridLoop, beatAt, timeAtBeat, tempoAt } from "./grid";
 import {
@@ -270,9 +275,11 @@ class Channel {
     return keyLockDelayFrames(this.ctx.sampleRate) / this.ctx.sampleRate;
   }
   get endTime() {
+    const finalRate = this.ratePlan.at(-1);
     return (
-      this.started +
-      (this.buffer!.duration - this.offset) / this.settings.rate +
+      (finalRate?.time ?? this.started) +
+      (this.buffer!.duration - (finalRate?.offset ?? this.offset)) /
+        (finalRate?.rate ?? this.settings.rate) +
       (this.keyLock ? this.keyLockDelay : 0)
     );
   }
@@ -347,23 +354,22 @@ class Channel {
       );
       return;
     }
-    const at = this.positionAt(now);
+    const start = Math.max(now, this.started);
+    const at = this.positionAt(start);
     if (this.scheduledUntil && now > this.scheduledUntil)
       this.onFollowLate((now - this.scheduledUntil) * 1000);
-    this.ratePlan = followPlan(
-      this.track,
-      at,
-      now,
-      this.followBpm,
-      this.buffer.duration,
-      this.loop,
-    );
+    this.ratePlan = this.loop
+      ? followPlan(this.track, at, start, this.followBpm, this.buffer.duration, this.loop)
+      : linearFollowPlan(
+          this.track, at, start, this.followBpm, this.buffer.duration, this.ctx.sampleRate,
+        );
     this.source.playbackRate.cancelScheduledValues(now);
     this.keyNode?.rate.cancelScheduledValues(now);
+    if (start > now) this.setSourceRate(this.ratePlan[0].rate, now);
     for (const point of this.ratePlan)
       this.setSourceRate(point.rate, point.time);
     this.settings.rate = this.ratePlan[0].rate;
-    this.scheduledUntil = now + 0.75;
+    this.scheduledUntil = this.loop ? start + 0.75 : Infinity;
     this.plannedTrack = this.track;
     this.plannedLoop = this.loop;
     this.plannedBpm = this.followBpm;
@@ -452,9 +458,7 @@ class Channel {
       };
       if (!this.keyLock) finish();
       else {
-        const end = this.followBpm === null
-          ? this.endTime
-          : this.ctx.currentTime + this.keyLockDelay;
+        const end = this.endTime;
         const drain = () => {
           const remaining = end - this.ctx.currentTime;
           if (remaining > 0) this.keyTail = setTimeout(drain, remaining * 1000);
@@ -701,13 +705,13 @@ export class WebAudioEngine implements AudioEngine {
     track: Track;
     started: boolean;
     previousKeyLock: boolean;
+    previousFollowBpm: number | null;
     finish: () => void;
   } | null = null;
   handoffRemaining(from: DeckID) {
     const out = this.channels[from];
     const incoming = this.channels[from === "A" ? "B" : "A"];
-    if (out.loop || out.followBpm !== null || incoming.followBpm !== null)
-      throw Error("Handoff requires playback without loops or tempo following");
+    if (out.loop) throw Error("Handoff requires playback without loops");
     if (incoming.playing) {
       // The previous outgoing deck may still be delivering its end callback.
       if (!incoming.loop && incoming.endTime <= this.ctx.currentTime) return null;
@@ -728,16 +732,27 @@ export class WebAudioEngine implements AudioEngine {
     if (this.handoff || this.handoffRemaining(from) === null)
       throw Error("Handoff requires an active deck and no pending handoff");
     const previousKeyLock = incoming.keyLock;
+    const previousFollowBpm = incoming.followBpm;
+    const followBpm = out.followBpm ?? previousFollowBpm;
+    if (followBpm !== null && !canFollow(track, followBpm))
+      throw Error(
+        "Queued track needs a tempo map within the ±25% following range",
+      );
     const keyLock = out.keyLock || previousKeyLock;
     const preroll = keyLock ? incoming.keyLockDelay : 0;
+    const incomingSeconds =
+      followBpm === null
+        ? buffer.duration
+        : ((beatAt(track, buffer.duration) - beatAt(track, 0)) * 60) / followBpm;
     const plan = handoffPlan(
       this.ctx.currentTime,
       out.endTime,
-      Math.min(seconds, buffer.duration / 2),
+      Math.min(seconds, incomingSeconds / 2),
       preroll,
     );
     incoming.install(track, buffer);
     incoming.setKeyLock(keyLock);
+    incoming.followBpm = followBpm;
     incoming.play(plan.start - preroll);
     const curves = handoffCurves(from);
     for (const id of deckIDs) {
@@ -749,7 +764,8 @@ export class WebAudioEngine implements AudioEngine {
       else gain.setValueAtTime(id === to ? 1 : 0, plan.end);
     }
     this.handoff = {
-      from, to, ...plan, track, started: false, previousKeyLock, finish,
+      from, to, ...plan, track, started: false,
+      previousKeyLock, previousFollowBpm, finish,
     };
     return to;
   }
@@ -769,6 +785,7 @@ export class WebAudioEngine implements AudioEngine {
       incoming.pause();
       incoming.seek(0);
       incoming.setKeyLock(h.previousKeyLock);
+      incoming.followBpm = h.previousFollowBpm;
     }
     for (const id of deckIDs)
       this.channels[id].cross.gain.cancelAndHoldAtTime(now);

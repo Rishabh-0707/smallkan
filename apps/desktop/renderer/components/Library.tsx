@@ -350,7 +350,7 @@ export function Library({ full = false }: { full?: boolean }) {
               checked={queuePhrase}
               onChange={(e) => armQueue(null, queueBlend, e.target.checked)}
             />{" "}
-            Align 4-bar phrases
+            Align phrases
           </label>
         )}
         {tab === "Queue" &&
@@ -376,8 +376,8 @@ export function Library({ full = false }: { full?: boolean }) {
           track on a natural ending of the chosen deck. Loops keep playing;
           sequential loading can leave a gap. Preloaded modes alternate decks,
           use an idle destination, and take control of the crossfader. Phrase
-          alignment uses Follow master and the decks’ first beats, and can
-          skip part of an intro.
+          alignment uses Follow master and audible structure. It can skip
+          part of an intro.
           Media must decode before the deadline. Progression reopens off.
         </p>
       )}

@@ -1,6 +1,6 @@
 import probeUrl from "./live-set-probe.ts?worker&url";
 import type { WebAudioEngine } from "../packages/audio-engine/engine";
-import { beatAt, tempoAt } from "../packages/audio-engine/grid";
+import { beatAt, tempoAt, timeAtBeat } from "../packages/audio-engine/grid";
 import type { DeckID, Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
 import type { QueueItem } from "../packages/music-library/preparation-types";
@@ -14,7 +14,9 @@ export async function exerciseLiveSet(
   const ctx = engine.ctx as AudioContext & {
     readonly sinkId?: string | { readonly type: "none" };
   };
-  const clipSeconds = withKeyLock ? 18.6 : 14;
+  const phraseOrigins = [8, 12];
+  const detectedFixturePhrases: (readonly number[])[] = [];
+  const clipSeconds = withKeyLock ? 26 : 14;
   const tracks: Track[] = [0, 1].map((index) => ({
     id: "live-set-" + index,
     title: "Live set fixture " + index,
@@ -37,9 +39,11 @@ export async function exerciseLiveSet(
       : undefined,
   }));
   const fixtures = tracks.map((track, index) => {
+    const origin = phraseOrigins[index];
+    if (withKeyLock) track.duration = timeAtBeat(track, origin + 34.2);
     const buffer = ctx.createBuffer(
       1,
-      ctx.sampleRate * clipSeconds,
+      Math.round(ctx.sampleRate * track.duration),
       ctx.sampleRate,
     );
     const samples = buffer.getChannelData(0);
@@ -47,13 +51,24 @@ export async function exerciseLiveSet(
       const t = i / ctx.sampleRate;
       const beat = withKeyLock ? beatAt(track, t) : 0;
       const beatIndex = Math.floor(beat);
+      const section = beat < origin ? 0 : 1 + Math.floor((beat - origin) / 16);
       const amplitude =
         withKeyLock && beat - beatIndex < 0.1
-          ? beatIndex % 16 === 0
+          ? (beatIndex - origin) % 16 === 0
             ? 0.7
             : 0.4
-          : 0.16;
+          : withKeyLock && section % 2
+            ? 0.055
+            : 0.23;
       samples[i] = amplitude * Math.sin(2 * Math.PI * (220 + index * 110) * t);
+    }
+    if (withKeyLock) {
+      const markers = engine.preparePhrases(track, buffer);
+      detectedFixturePhrases.push(markers);
+      if (!markers.includes(origin))
+        throw Error(
+          `Fixture ${index} did not detect its structural changes: ${markers.join(", ")}`,
+        );
     }
     return buffer;
   });
@@ -104,7 +119,7 @@ export async function exerciseLiveSet(
     checks,
     signalChecks,
     ...completed,
-    ...(withKeyLock ? layered : {}),
+    ...(withKeyLock ? { ...layered, detectedFixturePhrases } : {}),
     diagnostics: engine.diagnostics.snapshot(),
     contextState: ctx.state,
     sink: typeof ctx.sinkId === "object" ? ctx.sinkId.type : "system",
@@ -119,8 +134,10 @@ export async function exerciseLiveSet(
   const renderedBeats: number[][] = [[], []];
   const renderedPhrases: number[][] = [[], []];
   const phaseErrorAt = (time: number, cycle = 1) => {
-    const [a, b] = Object.values(engine.channels).map((channel) =>
-      beatAt(channel.track!, channel.audiblePositionAt(time)),
+    const [a, b] = Object.values(engine.channels).map(
+      (channel) =>
+        beatAt(channel.track!, channel.audiblePositionAt(time)) -
+        (cycle === 16 ? phraseOrigins[trackIndex(channel.track!)] : 0),
     );
     const distance = a - b;
     return Math.abs(distance - cycle * Math.round(distance / cycle));

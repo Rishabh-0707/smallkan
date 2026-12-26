@@ -173,7 +173,7 @@ export async function queueExchangeChecks(page, desktop) {
   await page.getByLabel("Queue Tidal Motion", { exact: true }).click();
   await page.getByRole("button", { name: "Queue", exact: true }).click();
   await page.getByLabel("Queue handoff", { exact: true }).selectOption("2");
-  const phrases = page.getByLabel("Align 4-bar phrases", { exact: true });
+  const phrases = page.getByLabel("Align phrases", { exact: true });
   assert.equal(await phrases.isChecked(), false);
   await phrases.check();
   const level = page.getByLabel("Experience level", { exact: true });
@@ -201,7 +201,6 @@ export async function queueExchangeChecks(page, desktop) {
   );
   for (const label of ["Follow master Deck B", "Key lock Deck B"])
     assert.equal(await page.getByLabel(label, { exact: true }).getAttribute("aria-pressed"), "true");
-  assert(Number(await page.getByLabel("Seek Deck B", { exact: true }).inputValue()) > 4);
   await page
     .getByLabel("Automatic queue progression", { exact: true })
     .selectOption("off");

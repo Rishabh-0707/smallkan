@@ -50,6 +50,16 @@ it("matches a 16-beat phrase on changing grids and falls back to one beat when t
   expect(handoffCue(outgoing, 11.5, incoming, 1, true)).toBeCloseTo(0.25);
   expect(handoffCue(outgoing, 11.5, incoming, 0.1, true)).toBe(0);
 });
+it("uses detected phrase origins independently of the first beat and preserves beat phase", () => {
+  const track = { bpm: 120, firstBeat: 0 } as Track;
+  expect(
+    handoffCue(track, 19.5, track, 8, true, [8, 24, 40], [12, 28]),
+  ).toBeCloseTo(5.5);
+  expect(handoffCue(track, 19.5, track, 3.75, true)).toBeCloseTo(3.5);
+  expect(
+    handoffCue(track, 19.5, track, 1, true, [8, 24, 40], [12, 28]),
+  ).toBeCloseTo(0);
+});
 it("preloads once, validates the head and schedules only near the boundary", async () => {
   let remaining = 20,
     decoded = 0,

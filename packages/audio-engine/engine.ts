@@ -1,4 +1,4 @@
-import { handoffPlan, handoffCurves } from "./handoff";
+import { handoffPlan, handoffCurves, handoffBeatCue } from "./handoff";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
@@ -321,6 +321,9 @@ class Channel {
   }
   get at() {
     return this.positionAt(this.ctx.currentTime);
+  }
+  audiblePositionAt(time: number) {
+    return this.positionAt(time - (this.keyLock ? this.keyLockDelay : 0));
   }
   private positionAt(time: number) {
     const point = this.playing
@@ -750,9 +753,23 @@ export class WebAudioEngine implements AudioEngine {
       Math.min(seconds, incomingSeconds / 2),
       preroll,
     );
+    const cue =
+      out.track && out.followBpm !== null
+        ? handoffBeatCue(
+            out.track,
+            out.audiblePositionAt(plan.start),
+            track,
+            timeAtBeat(
+              track,
+              beatAt(track, buffer.duration) -
+                ((plan.duration + 0.02) * out.followBpm) / 60,
+            ),
+          )
+        : 0;
     incoming.install(track, buffer);
     incoming.setKeyLock(keyLock);
     incoming.followBpm = followBpm;
+    incoming.seek(cue);
     incoming.play(plan.start - preroll);
     const curves = handoffCurves(from);
     for (const id of deckIDs) {

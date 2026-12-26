@@ -1,6 +1,6 @@
 import probeUrl from "./live-set-probe.ts?worker&url";
 import type { WebAudioEngine } from "../packages/audio-engine/engine";
-import { tempoAt } from "../packages/audio-engine/grid";
+import { beatAt, tempoAt } from "../packages/audio-engine/grid";
 import type { DeckID, Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
 import type { QueueItem } from "../packages/music-library/preparation-types";
@@ -22,7 +22,7 @@ export async function exerciseLiveSet(
     genre: "",
     bpm: withKeyLock ? 108 + 4 * index : 120,
     key: null,
-    firstBeat: 0,
+    firstBeat: withKeyLock ? 0.14 * (index + 1) : 0,
     duration: clipSeconds,
     source: "practice",
     status: "Manual",
@@ -34,7 +34,7 @@ export async function exerciseLiveSet(
         ]
       : undefined,
   }));
-  const fixtures = tracks.map((_track, index) => {
+  const fixtures = tracks.map((track, index) => {
     const buffer = ctx.createBuffer(
       1,
       ctx.sampleRate * clipSeconds,
@@ -43,7 +43,10 @@ export async function exerciseLiveSet(
     const samples = buffer.getChannelData(0);
     for (let i = 0; i < samples.length; i++) {
       const t = i / ctx.sampleRate;
-      samples[i] = 0.16 * Math.sin(2 * Math.PI * (220 + index * 110) * t);
+      const beat = withKeyLock ? beatAt(track, t) : 0;
+      const amplitude =
+        withKeyLock && beat - Math.floor(beat) < 0.1 ? 0.4 : 0.16;
+      samples[i] = amplitude * Math.sin(2 * Math.PI * (220 + index * 110) * t);
     }
     return buffer;
   });
@@ -79,6 +82,11 @@ export async function exerciseLiveSet(
     overlapPitchProbes: 0,
     deckBlocks: 0,
     silentDeckBlocks: 0,
+    phaseAlignedGapless: 0,
+    phaseAlignedCrossfades: 0,
+    maxBoundaryPhaseError: 0,
+    maxOverlapPhaseError: 0,
+    maxRenderedBeatSeparationMs: 0,
   };
   const snapshot = () => ({
     elapsed: ctx.currentTime - started,
@@ -95,6 +103,16 @@ export async function exerciseLiveSet(
   const masterBpm = 120;
   const verifiedRates = new Set<number>();
   let overlapPitch = false;
+  let audibleStart = 0;
+  let audibleEnd = 0;
+  const renderedBeats: number[][] = [[], []];
+  const phaseErrorAt = (time: number) => {
+    const [a, b] = Object.values(engine.channels).map((channel) =>
+      beatAt(channel.track!, channel.audiblePositionAt(time)),
+    );
+    const distance = a - b;
+    return Math.abs(distance - Math.round(distance));
+  };
   let probe: AudioWorkletNode | undefined;
   let finishProbe: (() => void) | undefined;
   const queue = new PreloadedQueue({
@@ -119,7 +137,7 @@ export async function exerciseLiveSet(
         layered.keyLockShortBlocks += metrics.shortBlocks;
       }
       pending = true;
-      return engine.scheduleHandoff(from, track, buffer, fade, () => {
+      const to = engine.scheduleHandoff(from, track, buffer, fade, () => {
         if (withKeyLock) {
           if (
             !Object.values(engine.channels).every((channel) => channel.keyLock)
@@ -139,6 +157,29 @@ export async function exerciseLiveSet(
             else if (overlapPitch) layered.followedCrossfades++;
           } else
             transitionError = "Tempo following was released during a handoff";
+          if (fade === 0) layered.phaseAlignedGapless++;
+          else {
+            const [first, second] = renderedBeats.map((beats) =>
+              beats.filter(
+                (time) =>
+                  time >= audibleStart + 0.15 && time <= audibleEnd - 0.15,
+              ),
+            );
+            const separations = first
+              .map((time) =>
+                Math.min(...second.map((other) => Math.abs(other - time))),
+              )
+              .filter((difference) => difference <= 0.06);
+            if (separations.length < 2)
+              transitionError = "Rendered crossfade beat markers did not align";
+            else {
+              layered.phaseAlignedCrossfades++;
+              layered.maxRenderedBeatSeparationMs = Math.max(
+                layered.maxRenderedBeatSeparationMs,
+                Math.max(...separations) * 1000,
+              );
+            }
+          }
         }
         if (fade === 0) completed.gapless++;
         else completed.crossfades++;
@@ -152,6 +193,20 @@ export async function exerciseLiveSet(
         done();
         queue.seconds = [0, 2, 4][ordinal % 3];
       });
+      if (withKeyLock) {
+        const incoming = engine.channels[to];
+        audibleStart = incoming.started + incoming.keyLockDelay;
+        audibleEnd = engine.channels[from].endTime;
+        const error = phaseErrorAt(audibleStart);
+        layered.maxBoundaryPhaseError = Math.max(
+          layered.maxBoundaryPhaseError,
+          error,
+        );
+        if (error > 0.003)
+          transitionError =
+            "Deck beat phases did not match at the handoff boundary";
+      }
+      return to;
     },
     cancel: () => engine.cancelHandoff(),
     changed: () => {},
@@ -179,11 +234,20 @@ export async function exerciseLiveSet(
       // Only the first manually started deck needs to prime before the test.
       await new Promise((resolve) => setTimeout(resolve, 400));
       probe = new AudioWorkletNode(ctx, "smallkan-live-set-probe", {
+        numberOfInputs: 3,
         numberOfOutputs: 0,
       });
-      for (const channel of Object.values(engine.channels))
+      for (const [index, channel] of Object.values(engine.channels).entries()) {
         channel.cross.connect(probe);
+        channel.meter.connect(probe, 0, index + 1);
+      }
       probe.port.onmessage = ({ data }) => {
+        if (data.beat) {
+          const beats = renderedBeats[data.beat.deck];
+          beats.push(data.beat.time);
+          if (beats.length > 16) beats.shift();
+          return;
+        }
         layered.deckBlocks = data.blocks;
         layered.silentDeckBlocks = data.silentBlocks;
         if (data.final) finishProbe?.();
@@ -286,6 +350,15 @@ export async function exerciseLiveSet(
           overlapPitch = true;
           layered.overlapPitchProbes++;
         }
+        if (pending && clock >= audibleStart && clock < audibleEnd) {
+          const error = phaseErrorAt(clock);
+          layered.maxOverlapPhaseError = Math.max(
+            layered.maxOverlapPhaseError,
+            error,
+          );
+          if (error > 0.02)
+            throw Error("Deck beat phases drifted during the crossfade");
+        }
       }
       await queue.tick();
       if (!pending && !engine.channels[expectedDeck(ordinal)].playing)
@@ -322,6 +395,8 @@ export async function exerciseLiveSet(
         layered.lockedCrossfades !== completed.crossfades ||
         layered.followedGapless !== completed.gapless ||
         layered.followedCrossfades !== completed.crossfades ||
+        layered.phaseAlignedGapless !== completed.gapless ||
+        layered.phaseAlignedCrossfades !== completed.crossfades ||
         layered.deckBlocks < ((seconds - 1) * ctx.sampleRate) / 128 ||
         layered.silentDeckBlocks !== 0 ||
         layered.lockedBeatLabProbes === 0 ||

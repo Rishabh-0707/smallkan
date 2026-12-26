@@ -1,5 +1,11 @@
 import { it, expect } from "vitest";
-import { handoffPlan, handoffCurves } from "../packages/audio-engine/handoff";
+import {
+  handoffPlan,
+  handoffCurves,
+  handoffBeatCue,
+} from "../packages/audio-engine/handoff";
+import { beatAt } from "../packages/audio-engine/grid";
+import type { Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
 it("plans a shared end boundary and equal-power fade", () => {
   expect(handoffPlan(1, 10, 2)).toEqual({ start: 8, end: 10, duration: 2 });
@@ -12,6 +18,29 @@ it("plans a shared end boundary and equal-power fade", () => {
   const c = handoffCurves("A");
   for (let i = 0; i < 129; i++)
     expect(c.A[i] ** 2 + c.B[i] ** 2).toBeCloseTo(1);
+});
+it("cues the earliest matching phase on different grids and preserves the start when alignment is unavailable", () => {
+  const incoming = { bpm: 120, firstBeat: 0.25 } as Track;
+  const outgoing = {
+    bpm: 120,
+    firstBeat: 0,
+    tempoChanges: [{ time: 1, bpm: 90 }],
+  } as Track;
+  const outgoingPosition = 1.5;
+  const cue = handoffBeatCue(outgoing, outgoingPosition, incoming, 1);
+  expect(cue).toBeCloseTo(0.125);
+  expect(
+    beatAt(outgoing, outgoingPosition) - beatAt(incoming, cue),
+  ).toBeCloseTo(3);
+  expect(handoffBeatCue(outgoing, outgoingPosition, incoming, 0.1)).toBe(0);
+  expect(
+    handoffBeatCue(
+      outgoing,
+      outgoingPosition,
+      { ...incoming, firstBeat: null },
+      1,
+    ),
+  ).toBe(0);
 });
 it("preloads once, validates the head and schedules only near the boundary", async () => {
   let remaining = 20,

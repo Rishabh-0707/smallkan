@@ -1,5 +1,6 @@
 import probeUrl from "./live-set-probe.ts?worker&url";
 import type { WebAudioEngine } from "../packages/audio-engine/engine";
+import { tempoAt } from "../packages/audio-engine/grid";
 import type { DeckID, Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
 import type { QueueItem } from "../packages/music-library/preparation-types";
@@ -19,12 +20,19 @@ export async function exerciseLiveSet(
     title: "Live set fixture " + index,
     artist: "",
     genre: "",
-    bpm: 120,
+    bpm: withKeyLock ? 108 + 4 * index : 120,
     key: null,
     firstBeat: 0,
     duration: clipSeconds,
     source: "practice",
     status: "Manual",
+    tempoChanges: withKeyLock
+      ? [
+          { time: 3, bpm: 116 - 6 * index },
+          { time: 9.5, bpm: 110 + 4 * index },
+          { time: 12.2, bpm: 114 - 6 * index },
+        ]
+      : undefined,
   }));
   const fixtures = tracks.map((_track, index) => {
     const buffer = ctx.createBuffer(
@@ -65,6 +73,9 @@ export async function exerciseLiveSet(
     keyLockShortBlocks: 0,
     lockedGapless: 0,
     lockedCrossfades: 0,
+    followedGapless: 0,
+    followedCrossfades: 0,
+    mappedRateChanges: 0,
     overlapPitchProbes: 0,
     deckBlocks: 0,
     silentDeckBlocks: 0,
@@ -81,8 +92,8 @@ export async function exerciseLiveSet(
     outputTimestamp: ctx.getOutputTimestamp(),
     failedProbe,
   });
-  const testRate = 1.12;
-  let lockedPitch = false;
+  const masterBpm = 120;
+  const verifiedRates = new Set<number>();
   let overlapPitch = false;
   let probe: AudioWorkletNode | undefined;
   let finishProbe: (() => void) | undefined;
@@ -98,11 +109,12 @@ export async function exerciseLiveSet(
         throw Error("Live-set deck order changed");
       if (withKeyLock) {
         const metrics = engine.channels[from].keyLockMetrics;
-        if (!lockedPitch || !metrics || metrics.blocks < 200)
+        if (verifiedRates.size < 2 || !metrics || metrics.blocks < 200)
           throw Error(
-            "Key lock did not render at the original pitch and changed playback rate",
+            "Key lock did not preserve pitch across mapped playback rates",
           );
         layered.keyLockPasses++;
+        layered.mappedRateChanges += verifiedRates.size - 1;
         layered.keyLockBlocks += metrics.blocks;
         layered.keyLockShortBlocks += metrics.shortBlocks;
       }
@@ -118,6 +130,15 @@ export async function exerciseLiveSet(
           else
             transitionError =
               "Both locked pitches were not rendered during a crossfade";
+          if (
+            Object.values(engine.channels).every(
+              (channel) => channel.followBpm === masterBpm,
+            )
+          ) {
+            if (fade === 0) layered.followedGapless++;
+            else if (overlapPitch) layered.followedCrossfades++;
+          } else
+            transitionError = "Tempo following was released during a handoff";
         }
         if (fade === 0) completed.gapless++;
         else completed.crossfades++;
@@ -126,8 +147,8 @@ export async function exerciseLiveSet(
         ordinal++;
         head = { id: String(ordinal), trackId: tracks[(ordinal + 1) % 2].id };
         pending = false;
-        lockedPitch = overlapPitch = false;
-        if (withKeyLock) engine.set(expectedDeck(ordinal), "rate", testRate);
+        verifiedRates.clear();
+        overlapPitch = false;
         done();
         queue.seconds = [0, 2, 4][ordinal % 3];
       });
@@ -143,7 +164,9 @@ export async function exerciseLiveSet(
     engine.mix(0);
     if (withKeyLock) {
       await ctx.audioWorklet.addModule(probeUrl);
-      engine.set("A", "rate", testRate);
+      engine.setTempo(masterBpm);
+      if (!engine.follow("A", true))
+        throw Error("Fixture could not enable master following");
       engine.onKeyLockError = (message) => {
         transitionError = message;
       };
@@ -228,9 +251,13 @@ export async function exerciseLiveSet(
         }
         if (!engine.sequence || clock - lastBeatLabSignal > 1)
           throw Error("Beat Lab signal stopped during live set");
-        if (!engine.channels[active].keyLock || layered.silentDeckBlocks)
+        if (
+          !engine.channels[active].keyLock ||
+          engine.channels[active].followBpm !== masterBpm ||
+          layered.silentDeckBlocks
+        )
           throw Error(
-            "Key lock was released or the deck mix had a silent render block",
+            "Key lock or tempo following was released, or the deck mix had a silent render block",
           );
         const originalPitch = pitchMeters.map((pitchMeter, index) => {
           pitchMeter.getFloatTimeDomainData(pitchSamples);
@@ -238,14 +265,20 @@ export async function exerciseLiveSet(
           return Math.abs(hz / (220 + index * 110) - 1) < 0.03;
         });
         const activeIndex = ordinal % 2;
-        if (
-          engine.channels[active].currentRate === testRate &&
-          originalPitch[activeIndex]
-        )
-          lockedPitch = true;
+        const followingRates = Object.values(engine.channels).map((channel) => {
+          const sourceBpm = channel.track && tempoAt(channel.track, channel.at);
+          return (
+            !!sourceBpm &&
+            channel.followBpm === masterBpm &&
+            Math.abs(channel.currentRate - masterBpm / sourceBpm) < 1e-6
+          );
+        });
+        if (followingRates[activeIndex] && originalPitch[activeIndex])
+          verifiedRates.add(engine.channels[active].currentRate);
         if (
           pending &&
           originalPitch.every(Boolean) &&
+          followingRates.every(Boolean) &&
           Object.values(engine.channels).every(
             (channel) => channel.keyLockMetrics,
           )
@@ -287,6 +320,8 @@ export async function exerciseLiveSet(
       (layered.keyLockPasses < ordinal ||
         layered.lockedGapless !== completed.gapless ||
         layered.lockedCrossfades !== completed.crossfades ||
+        layered.followedGapless !== completed.gapless ||
+        layered.followedCrossfades !== completed.crossfades ||
         layered.deckBlocks < ((seconds - 1) * ctx.sampleRate) / 128 ||
         layered.silentDeckBlocks !== 0 ||
         layered.lockedBeatLabProbes === 0 ||
@@ -294,7 +329,7 @@ export async function exerciseLiveSet(
         !layered.fourSecondFades)
     )
       throw Error(
-        "Live set did not verify key lock and concurrent Beat Lab output",
+        "Live set did not verify following, key lock and concurrent Beat Lab output",
       );
     const result = snapshot();
     queue.arm(null);

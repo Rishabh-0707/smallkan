@@ -44,3 +44,35 @@ export function followPlan(
   }
   throw Error("Following map exceeds scheduling limits");
 }
+
+export function linearFollowPlan(
+  track: Track,
+  offset: number,
+  start: number,
+  bpm: number,
+  duration: number,
+  sampleRate: number,
+) {
+  const [first, ...changes] = followPlan(
+    track,
+    offset,
+    start,
+    bpm,
+    duration,
+    null,
+    Infinity,
+  );
+  const plan = [first];
+  for (const change of changes) {
+    // Native playbackRate and the key-lock rate are both k-rate parameters.
+    // Integrate the rates from the render blocks where they take effect.
+    const time =
+      (Math.ceil((change.time * sampleRate) / 128 - 1e-8) * 128) / sampleRate;
+    const last = plan[plan.length - 1];
+    const offset = last.offset + (time - last.time) * last.rate;
+    if (offset >= duration) break;
+    if (time === last.time) last.rate = change.rate;
+    else plan.push({ time, offset, rate: change.rate });
+  }
+  return plan;
+}

@@ -347,8 +347,19 @@ try {
       engine.channels.A.pause();
 
       await engine.setKeyLock("A", true);
+      if (!engine.follow("A", true)) throw Error("Unable to follow during preroll test");
       await engine.toggle("A");
       const lockedEnd = engine.channels.A.endTime;
+      const incoming = engine.channels.B;
+      const previousTrack = incoming.track;
+      let rejectedFollowing = false;
+      try {
+        engine.scheduleHandoff("A", { ...track, bpm: null }, engine.channels.A.buffer, 0, () => {});
+      } catch (error) {
+        rejectedFollowing = error.message.includes("following range");
+      }
+      if (!rejectedFollowing || incoming.track !== previousTrack || incoming.playing)
+        throw Error("Unsupported queued tempo map disturbed the destination deck");
       engine.scheduleHandoff(
         "A",
         { ...track, id: "cancel-locked-b" },
@@ -356,15 +367,16 @@ try {
         0,
         () => { throw Error("Cancelled locked handoff completed"); },
       );
-      const incoming = engine.channels.B;
-      if (!incoming.keyLock || Math.abs(incoming.started + incoming.keyLockDelay - lockedEnd) > 1e-6)
+      if (!incoming.keyLock || incoming.followBpm !== engine.tempo ||
+          Math.abs(incoming.started + incoming.keyLockDelay - lockedEnd) > 1e-6)
         throw Error("Incoming key lock did not prime ahead of the boundary");
       while (engine.ctx.currentTime < incoming.started)
         await new Promise((r) => setTimeout(r, 10));
       engine.cancelHandoff();
-      if (incoming.playing || incoming.keyLock || incoming.at !== 0)
+      if (incoming.playing || incoming.keyLock || incoming.followBpm !== null || incoming.at !== 0)
         throw Error("Cancelled locked preroll did not restore the idle deck");
       engine.channels.A.pause();
+      engine.follow("A", false);
       await engine.setKeyLock("A", false);
 
       await engine.load("A", { ...track, id: "new" }, async () =>
@@ -751,7 +763,7 @@ try {
     );
     if (withKeyLock)
       console.log(
-        `PASS · ${result.lockedGapless} locked gapless handoffs, ${result.lockedCrossfades} locked crossfades, ${result.silentDeckBlocks}/${result.deckBlocks} silent deck render blocks, ${result.keyLockPasses} changed-rate pitch checks, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
+        `PASS · ${result.followedGapless} gapless handoffs and ${result.followedCrossfades} crossfades with following and key lock, ${result.mappedRateChanges} verified rate changes, ${result.silentDeckBlocks}/${result.deckBlocks} silent deck render blocks, ${result.keyLockPasses} changed-rate pitch checks, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
       );
   } else
     console.log(

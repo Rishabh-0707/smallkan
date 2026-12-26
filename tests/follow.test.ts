@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { canFollow, followPlan } from "../packages/audio-engine/follow";
+import {
+  canFollow,
+  followPlan,
+  linearFollowPlan,
+} from "../packages/audio-engine/follow";
 import { beatAt } from "../packages/audio-engine/grid";
 import type { Track } from "../packages/music-library/types";
 const track: Track = {
@@ -33,6 +37,28 @@ describe("continuous master following", () => {
     for (let i = 1; i < plan.length; i++)
       expect(plan[i].time).toBeGreaterThan(plan[i - 1].time);
     expect(beatAt(track, 6) - beatAt(track, 2)).toBeCloseTo((4 * 100) / 60);
+  });
+  it("plans the entire non-looping source from a future start at native rate boundaries", () => {
+    const start = 10.001,
+      sampleRate = 48000;
+    const plan = linearFollowPlan(track, 0, start, 120, 20, sampleRate);
+    expect(plan.map(({ rate }) => rate)).toEqual([1, 1.2, 120 / 140]);
+    expect(plan[0].time).toBe(start);
+    for (let i = 1; i < plan.length; i++) {
+      const current = plan[i],
+        previous = plan[i - 1];
+      expect((current.time * sampleRate) / 128).toBeCloseTo(
+        Math.round((current.time * sampleRate) / 128),
+      );
+      expect(current.offset).toBeCloseTo(
+        previous.offset + (current.time - previous.time) * previous.rate,
+      );
+    }
+    const last = plan[2];
+    expect(last.time + (20 - last.offset) / last.rate).toBeCloseTo(
+      start + 2 + 4 / 1.2 + 14 / (120 / 140),
+      2,
+    );
   });
   it("refuses unsupported master tempos and missing grids", () => {
     expect(canFollow(track, 120)).toBe(true);

@@ -172,6 +172,9 @@ export async function queueExchangeChecks(page, desktop) {
   await page.getByLabel("Queue Night Transit", { exact: true }).click();
   await page.getByRole("button", { name: "Queue", exact: true }).click();
   await page.getByLabel("Queue handoff", { exact: true }).selectOption("2");
+  const phrases = page.getByLabel("Align 4-bar phrases", { exact: true });
+  assert.equal(await phrases.isChecked(), false);
+  await phrases.check();
   const level = page.getByLabel("Experience level", { exact: true });
   const previousLevel = await level.inputValue();
   await level.selectOption("Intermediate");
@@ -197,6 +200,7 @@ export async function queueExchangeChecks(page, desktop) {
   );
   for (const label of ["Follow master Deck B", "Key lock Deck B"])
     assert.equal(await page.getByLabel(label, { exact: true }).getAttribute("aria-pressed"), "true");
+  assert(Number(await page.getByLabel("Seek Deck B", { exact: true }).inputValue()) > 4);
   await page
     .getByLabel("Automatic queue progression", { exact: true })
     .selectOption("off");
@@ -213,7 +217,7 @@ export async function queueExchangeChecks(page, desktop) {
     0,
   );
   console.log(
-    "PASS · preloaded crossfade preserves tempo following and key lock, alternates decks and consumes the exact head",
+    "PASS · phrase-aligned preloaded crossfade preserves tempo following and key lock, alternates decks and consumes the exact head",
   );
   await level.selectOption(previousLevel);
   await page.reload();

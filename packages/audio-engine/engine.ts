@@ -1,4 +1,4 @@
-import { handoffPlan, handoffCurves, handoffBeatCue } from "./handoff";
+import { handoffPlan, handoffCurves, handoffCue } from "./handoff";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
 import { KeyLockNode, registerKeyLock } from "./key-lock";
@@ -728,6 +728,7 @@ export class WebAudioEngine implements AudioEngine {
     buffer: AudioBuffer,
     seconds: number,
     finish: () => void,
+    alignPhrases = false,
   ) {
     const to = from === "A" ? "B" : "A",
       out = this.channels[from],
@@ -753,17 +754,22 @@ export class WebAudioEngine implements AudioEngine {
       Math.min(seconds, incomingSeconds / 2),
       preroll,
     );
+    // Leave enough material after a phrase cue for the fade and the next preload.
+    const incomingReserve = alignPhrases
+      ? Math.max(plan.duration * 2, preroll + 0.15) + 0.02
+      : plan.duration + 0.02;
     const cue =
       out.track && out.followBpm !== null
-        ? handoffBeatCue(
+        ? handoffCue(
             out.track,
             out.audiblePositionAt(plan.start),
             track,
             timeAtBeat(
               track,
               beatAt(track, buffer.duration) -
-                ((plan.duration + 0.02) * out.followBpm) / 60,
+                (incomingReserve * out.followBpm) / 60,
             ),
+            alignPhrases,
           )
         : 0;
     incoming.install(track, buffer);

@@ -10,6 +10,7 @@ class LiveSetProbe extends AudioWorkletProcessor {
   private blocks = 0;
   private silentBlocks = 0;
   private lastBeat = [-Infinity, -Infinity];
+  private lastPhrase = [-Infinity, -Infinity];
   constructor() {
     super();
     this.port.onmessage = () => this.report(true);
@@ -37,6 +38,13 @@ class LiveSetProbe extends AudioWorkletProcessor {
       ) {
         this.lastBeat[deck] = time;
         this.port.postMessage({ beat: { deck, time } });
+      }
+      if (
+        time - this.lastPhrase[deck] > 0.25 &&
+        inputs[deck + 1][0]?.some((value) => Math.abs(value) > 0.32)
+      ) {
+        this.lastPhrase[deck] = time;
+        this.port.postMessage({ phrase: { deck, time } });
       }
     }
     if (this.blocks % 100 === 0) this.report(false);

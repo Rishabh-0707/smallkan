@@ -763,7 +763,7 @@ try {
     );
     if (withKeyLock)
       console.log(
-        `PASS · ${result.phaseAlignedGapless} phase-aligned gapless handoffs and ${result.phaseAlignedCrossfades} phase-aligned crossfades with following and key lock, ${result.mappedRateChanges} verified rate changes, ${result.silentDeckBlocks}/${result.deckBlocks} silent deck render blocks, ${result.keyLockPasses} changed-rate pitch checks, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
+        `PASS · ${result.phraseAlignedGapless} phrase-aligned gapless handoffs and ${result.phraseAlignedCrossfades} phrase-aligned crossfades with following and key lock, ${result.mappedRateChanges} verified rate changes, ${result.silentDeckBlocks}/${result.deckBlocks} silent deck render blocks, ${result.keyLockPasses} changed-rate pitch checks, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
       );
   } else
     console.log(

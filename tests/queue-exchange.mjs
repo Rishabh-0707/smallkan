@@ -170,6 +170,7 @@ export async function queueExchangeChecks(page, desktop) {
   }
   await page.getByRole("button", { name: "All tracks", exact: true }).click();
   await page.getByLabel("Queue Night Transit", { exact: true }).click();
+  await page.getByLabel("Queue Tidal Motion", { exact: true }).click();
   await page.getByRole("button", { name: "Queue", exact: true }).click();
   await page.getByLabel("Queue handoff", { exact: true }).selectOption("2");
   const phrases = page.getByLabel("Align 4-bar phrases", { exact: true });
@@ -216,6 +217,7 @@ export async function queueExchangeChecks(page, desktop) {
       .count(),
     0,
   );
+  await page.getByLabel("Remove Tidal Motion from collection", { exact: true }).click();
   console.log(
     "PASS · phrase-aligned preloaded crossfade preserves tempo following and key lock, alternates decks and consumes the exact head",
   );

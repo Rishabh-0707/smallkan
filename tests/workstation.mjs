@@ -84,6 +84,40 @@ try {
   console.log(
     "PASS · IndexedDB version-one upgrade preserves original audio blobs",
   );
+  const phrasePage = await browser.newPage();
+  const phraseTime = 12 * 60 / 124;
+  const sampleRate = 8000;
+  const samples = 24 * sampleRate;
+  const fixture = Buffer.alloc(44 + samples * 2);
+  fixture.write("RIFF", 0);
+  fixture.writeUInt32LE(fixture.length - 8, 4);
+  fixture.write("WAVEfmt ", 8);
+  fixture.writeUInt32LE(16, 16);
+  fixture.writeUInt16LE(1, 20);
+  fixture.writeUInt16LE(1, 22);
+  fixture.writeUInt32LE(sampleRate, 24);
+  fixture.writeUInt32LE(sampleRate * 2, 28);
+  fixture.writeUInt16LE(2, 32);
+  fixture.writeUInt16LE(16, 34);
+  fixture.write("data", 36);
+  fixture.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    const time = i / sampleRate;
+    const level = time < phraseTime ? 2600 : 9500;
+    fixture.writeInt16LE(Math.round(level * Math.sin(2 * Math.PI * 190 * time)), 44 + i * 2);
+  }
+  await phrasePage.route("**/practice/0.wav", (route) =>
+    route.fulfill({ contentType: "audio/wav", body: fixture }),
+  );
+  await phrasePage.goto(origin);
+  await phrasePage.getByText("Workspace ready", { exact: true }).waitFor();
+  await phrasePage.getByLabel("Seek to estimated phrase Deck A", { exact: true })
+    .selectOption({ label: "0:05" });
+  await phrasePage.waitForFunction((expected) => {
+    const seek = document.querySelector('[aria-label="Seek Deck A"]');
+    return Math.abs(Number(seek.value) - expected) < 0.03;
+  }, phraseTime);
+  console.log("PASS · decoded phrase marker seeks the deck to the detected boundary");
 } finally {
   await browser?.close();
   await new Promise((r) => server.close(r));

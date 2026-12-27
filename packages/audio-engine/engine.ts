@@ -723,6 +723,10 @@ export class WebAudioEngine implements AudioEngine {
     this.phraseCache.set(buffer, { track, beats });
     return beats;
   }
+  deckPhraseBeats(id: DeckID): readonly number[] {
+    const { track, buffer } = this.channels[id];
+    return track && buffer ? (this.cachedPhrases(track, buffer) ?? []) : [];
+  }
   private handoff: {
     from: DeckID;
     to: DeckID;

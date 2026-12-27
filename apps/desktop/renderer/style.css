@@ -579,6 +579,17 @@ main {
 .deck-time > span:first-child {
   color: var(--accent);
 }
+.deck-phrases {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 15px 0;
+  color: #f7ca72;
+  font-size: 10px;
+}
+.deck-phrases select {
+  font-size: inherit;
+}
 .transport {
   padding: 9px 15px 13px;
   gap: 4px;

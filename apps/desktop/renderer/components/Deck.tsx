@@ -147,6 +147,11 @@ function Wave({ id }: { id: DeckID }) {
           axis,
         );
       }
+      ctx.fillStyle = "#f7ca72";
+      for (const beat of audio.deckPhraseBeats(id)) {
+        const x = ((markerTime(beat) - start) * width) / seconds;
+        if (x >= 0 && x < width) ctx.fillRect(x, 0, 2, axis);
+      }
       const px = Math.max(1, ((at - start) / seconds) * width);
       ctx.fillStyle = "#f1f4eb";
       ctx.fillRect(px, 0, 1, axis);
@@ -164,6 +169,10 @@ function Wave({ id }: { id: DeckID }) {
     return () => cancelAnimationFrame(frame);
   }, [id]);
   const ch = audio.channels[id];
+  const track = ch.track;
+  const phrases = track
+    ? audio.deckPhraseBeats(id).map((beat) => timeAtBeat(track, beat))
+    : [];
   return (
     <>
       <div className="wave">
@@ -195,6 +204,11 @@ function Wave({ id }: { id: DeckID }) {
             ch.wave.peaks.forEach((v, i) =>
               g.fillRect(i * 0.9, 11 - v * 16, 1, Math.max(1, v * 32)),
             );
+            g.fillStyle = "#f7ca72";
+            for (const seconds of phrases)
+              g.fillRect(
+                (seconds / (ch.buffer?.duration || 1)) * 900, 0, 2, 22,
+              );
           }}
         />
         <input
@@ -216,6 +230,24 @@ function Wave({ id }: { id: DeckID }) {
         </span>
         <span>/ {timeLabel(ch.buffer?.duration ?? 0)}</span>
       </div>
+      {phrases.length > 0 && (
+        <label className="deck-phrases">
+          Estimated phrases
+          <select
+            aria-label={"Seek to estimated phrase Deck " + id}
+            value=""
+            onChange={(e) => {
+              if (e.target.value !== "")
+                void command({ type: "seek", id, value: Number(e.target.value) });
+            }}
+          >
+            <option value="" disabled>Choose a marker</option>
+            {phrases.map((seconds) => (
+              <option key={seconds} value={seconds}>{timeLabel(seconds)}</option>
+            ))}
+          </select>
+        </label>
+      )}
     </>
   );
 }

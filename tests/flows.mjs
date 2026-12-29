@@ -37,6 +37,16 @@ export async function exercise(page, desktop = null) {
   );
   await page.getByLabel("Search tracks").fill("");
   await page.getByTitle("Beat Lab", { exact: true }).click();
+  const rhythm = page.getByLabel("Rhythm preset", { exact: true });
+  const originalRhythm = await rhythm.inputValue();
+  await rhythm.selectOption("Breakbeat");
+  assert.equal(await rhythm.inputValue(), "Breakbeat");
+  await rhythm.selectOption(originalRhythm);
+  const drops = page.getByRole("region", { name: "Live drops", exact: true });
+  await drops.getByRole("button", { name: "Build then drop" }).click();
+  await drops.getByText("Drop queued", { exact: true }).waitFor();
+  await drops.getByRole("button", { name: "Cancel drop" }).click();
+  await drops.getByText("Drop queued", { exact: true }).waitFor({ state: "hidden" });
   const padSample = page.getByRole("group", { name: "Pad sample", exact: true });
   await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
   const fixtureWav = Buffer.alloc(1644);

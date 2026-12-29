@@ -555,7 +555,8 @@ export class WebAudioEngine implements AudioEngine {
       this.channels.A.playing ||
       this.channels.B.playing ||
       this.sequence ||
-      this.metronome
+      this.metronome ||
+      this.performanceDropStep !== null
     );
   }
   private diagnosticState = () =>
@@ -592,6 +593,9 @@ export class WebAudioEngine implements AudioEngine {
   private sequenceNodes = new Set<AudioBufferSourceNode>();
   private earlyNotes = new Map<string, { step: number; start: number }>();
   private metronomeNodes = new Set<AudioBufferSourceNode>();
+  private performanceNodes = new Set<AudioBufferSourceNode>();
+  private performanceDropStep: number | null = null;
+  private performanceBuild = false;
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
   private noteTags = new WeakMap<AudioBufferSourceNode, SequenceNote>();
@@ -895,6 +899,7 @@ export class WebAudioEngine implements AudioEngine {
       if (
         !this.sequence &&
         !this.metronome &&
+        this.performanceDropStep === null &&
         !this.channels.A.playing &&
         !this.channels.B.playing &&
         ch.track?.bpm &&
@@ -1613,6 +1618,7 @@ export class WebAudioEngine implements AudioEngine {
     this.tickTimes.clear();
     this.stopNodes(this.sequenceNodes, true);
     this.stopNodes(this.metronomeNodes, true);
+    this.stopNodes(this.performanceNodes, true);
     for (const source of this.sequenceNodes) {
       const note = this.noteTags.get(source);
       if (note?.lane?.automation.length && (note.run === this.arrangement || note.run === this.pendingArrangement))
@@ -1637,7 +1643,11 @@ export class WebAudioEngine implements AudioEngine {
   }
   private pumpClock() {
     this.applyDuePatternSwitch();
-    if (!this.sequence && !this.metronome) return;
+    if (this.performanceDropStep !== null && !this.performanceDropPending) {
+      this.performanceDropStep = null;
+      this.stopIdleClock();
+    }
+    if (!this.sequence && !this.metronome && this.performanceDropStep === null) return;
     this.consumeTicks();
     for (const [key, hit] of this.earlyNotes)
       if (hit.step <= this.consumedStep) this.earlyNotes.delete(key);
@@ -1651,6 +1661,7 @@ export class WebAudioEngine implements AudioEngine {
       else {
         this.tickTimes.set(this.nextStep, this.nextTime);
         const when = Math.max(this.ctx.currentTime, this.nextTime);
+        this.schedulePerformanceHit(when);
         const run = this.arrangementAtStep(this.nextStep);
         const countInAllowed = this.sequence && this.schedulePatternStep(when, run);
         const countInStart = (this.recordingStartStep ?? -Infinity) - 16;
@@ -1671,6 +1682,40 @@ export class WebAudioEngine implements AudioEngine {
       this.nextStep++;
       this.nextTime = this.schedulerStepTime();
       if (this.nextTime < this.ctx.currentTime - 0.1) this.rescheduleClock();
+    }
+  }
+  get performanceDropPending() {
+    return (
+      this.performanceDropStep !== null &&
+      stepTime(this.performanceDropStep, this.tempo, this.epoch) > this.ctx.currentTime
+    );
+  }
+  async queuePerformanceDrop(build: boolean) {
+    if (this.ctx.state !== "running") await this.resumeAudio();
+    if (this.ctx.state === "closed") return;
+    this.cancelPerformanceDrop();
+    const next = nextStepAt(this.ctx.currentTime + 0.12, this.tempo, this.epoch);
+    this.performanceDropStep = Math.ceil(next / 16) * 16 + (build ? 16 : 0);
+    this.performanceBuild = build;
+    if (this.timer) {
+      this.rescheduleClock();
+      this.pumpClock();
+    } else this.startClock();
+  }
+  cancelPerformanceDrop() {
+    this.performanceDropStep = null;
+    this.stopNodes(this.performanceNodes, true);
+    this.stopIdleClock();
+  }
+  private schedulePerformanceHit(when: number) {
+    if (this.performanceDropStep === null) return;
+    const remaining = this.performanceDropStep - this.nextStep;
+    if (remaining === 0) {
+      this.playBuffer(this.samples[15], when, 0.85, this.performanceNodes);
+    } else if (this.performanceBuild && [16, 12, 8, 6, 4, 3, 2, 1].includes(remaining)) {
+      this.playBuffer(
+        this.samples[1], when, 0.85 - remaining * 0.033, this.performanceNodes,
+      );
     }
   }
   private schedulerStepTime() {
@@ -1764,7 +1809,7 @@ export class WebAudioEngine implements AudioEngine {
     this.stopIdleClock();
   }
   private stopIdleClock() {
-    if (!this.sequence && !this.metronome) {
+    if (!this.sequence && !this.metronome && this.performanceDropStep === null) {
       clearInterval(this.timer);
       this.timer = undefined;
     }
@@ -1805,6 +1850,7 @@ export class WebAudioEngine implements AudioEngine {
   }
   async dispose() {
     this.cancelHandoff();
+    this.cancelPerformanceDrop();
     clearInterval(this.followTimer);
     clearInterval(this.diagnosticTimer);
     this.ctx.removeEventListener("statechange", this.diagnosticState);

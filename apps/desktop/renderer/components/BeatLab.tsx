@@ -55,6 +55,7 @@ export function BeatLab() {
   const [selectedPattern, selectPattern] = useState("");
   const [importingMidi, setImportingMidi] = useState(false);
   const [queuedPattern, setQueuedPattern] = useState(audio.queuedPatternName);
+  const [dropPending, setDropPending] = useState(audio.performanceDropPending);
   const [arrangementPosition, setArrangementPosition] = useState(audio.arrangementPosition);
   const [arrangementName, setArrangementName] = useState(audio.arrangementName);
   const [queuedArrangement, setQueuedArrangement] = useState(audio.queuedArrangementName);
@@ -64,12 +65,21 @@ export function BeatLab() {
       setStep(audio.step);
       setCountIn(audio.padCountInRemaining);
       setQueuedPattern(audio.queuedPatternName);
+      setDropPending(audio.performanceDropPending);
       setArrangementPosition(audio.arrangementPosition);
       setArrangementName(audio.arrangementName);
       setQueuedArrangement(audio.queuedArrangementName);
     }, 40);
     return () => clearInterval(t);
   }, []);
+  async function queueDrop(build: boolean) {
+    try {
+      await audio.queuePerformanceDrop(build);
+      setDropPending(audio.performanceDropPending);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    }
+  }
   return (
     <>
       <div className="beat-grid">
@@ -104,6 +114,23 @@ export function BeatLab() {
               </button>
             ))}
           </div>
+          <section className="form-body" aria-label="Live drops">
+            <div className="row">
+              <button onClick={() => void queueDrop(true)}>Build then drop</button>
+              <button onClick={() => void queueDrop(false)}>Drop next bar</button>
+              {dropPending && (
+                <button
+                  onClick={() => {
+                    audio.cancelPerformanceDrop();
+                    setDropPending(false);
+                  }}
+                >
+                  Cancel drop
+                </button>
+              )}
+            </div>
+            {dropPending && <small role="status">Drop queued</small>}
+          </section>
           <PadSampleEditor voice={voice} selectVoice={setVoice} />
         </section>
         <section className="panel pattern-controls">
@@ -116,7 +143,7 @@ export function BeatLab() {
           <div className="form-body">
             <label>
               Rhythm preset
-              <select value={p.genre} onChange={(e) => preset(e.target.value)}>
+              <select aria-label="Rhythm preset" value={p.genre} onChange={(e) => preset(e.target.value)}>
                 {genres.map((g) => (
                   <option key={g}>{g}</option>
                 ))}

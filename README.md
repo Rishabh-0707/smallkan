@@ -208,6 +208,8 @@ The fifteen-minute key-lock/following run passed for 900.2 seconds with 3572/357
 
 ## Multi-bar Beat Lab, swing and metronome
 
+In Beat Lab’s **Performance pads**, choose **Build then drop** to queue a one-bar snare roll that starts on the next bar. It gets louder and faster, then triggers the Impact pad on the following downbeat. **Drop next bar** skips the roll. **Cancel drop** stops remaining queued hits. Both controls use the current Snare and Impact assignments, including imported WAVs, and layer over any playing decks or arrangements. Breakbeat, UK funky, Jersey club, and Amapiano are editable rhythm presets.
+
 Pattern length selects 16, 32 or 64 sixteenth-note steps, giving one, two or four bars in 4/4. Bar buttons expose sixteen steps at a time and indicate the currently playing bar. Shortening the active loop preserves notes in later bars, so expanding it restores those edits. Presets and generated variations keep the selected length and swing setting.
 
 Swing delay shifts alternate sixteenth notes later by 0–50% of one step. Straight beats and bar boundaries retain their original timing. A 33% delay approximates a two-to-one long/short subdivision. Swing, active length and all four bars are included in saved patterns. Legacy sixteen-step patterns load with straight timing and repeat their original notes into the extra bars.

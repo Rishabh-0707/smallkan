@@ -2606,3 +2606,7 @@ A selected MIDI controller can be calibrated with eight taps against the existin
 ## Beat Lab MIDI aftertouch
 
 In Overdub and Replace, store the higher of the MIDI strike velocity and peak pressure for each recorded hit. Polyphonic aftertouch matches controller, channel and note. Channel pressure applies to held hits on that controller and channel. Release and disarm end pressure capture. Undo treats the strike and pressure as one edit, and saved patterns use their existing velocity field.
+
+## Beat Lab live builds and drops
+
+A performer can queue an impact for the next bar or trigger it after a one-bar rising snare roll. Both actions follow the shared audio clock, use current pad samples and leave deck playback and stored patterns in place. Cancellation clears future hits. Breakbeat, UK funky, Jersey club and Amapiano provide editable drum grids.

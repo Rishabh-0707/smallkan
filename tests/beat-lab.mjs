@@ -42,7 +42,9 @@ try {
             ? "kick"
             : buffer === this.samples[2]
               ? "hat"
-              : "click",
+              : buffer === this.samples[1]
+                ? "snare"
+                : buffer === this.samples[15] ? "impact" : "click",
         step: this.nextStep,
         level,
         time,
@@ -75,6 +77,27 @@ try {
       };
     };
     try {
+      engine.setTempo(240);
+      engine.epoch = engine.ctx.currentTime + 0.16;
+      await engine.queuePerformanceDrop(true);
+      const dropTime = engine.epoch + 1;
+      const deadline = performance.now() + 2500;
+      while (engine.performanceDropPending && performance.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      const snares = events.filter(({ kind, cancelled }) => kind === "snare" && !cancelled);
+      const impacts = events.filter(({ kind, cancelled }) => kind === "impact" && !cancelled);
+      if (snares.length !== 8 || snares[0].level >= snares.at(-1).level ||
+          impacts.length !== 1 || Math.abs(impacts[0].time - dropTime) > 0.001)
+        throw Error("Live build did not render a rising roll and a downbeat drop");
+      events.length = 0;
+      engine.epoch = engine.ctx.currentTime + 0.16;
+      await engine.queuePerformanceDrop(false);
+      engine.cancelPerformanceDrop();
+      if (!events.some((event) => event.kind === "impact" && event.cancelled) || engine.performanceDropPending)
+        throw Error("Cancelling the drop left a queued impact");
+      events.length = 0;
+      engine.setTempo(124);
+
       // Freeze only the interval callback, then edit 5 ms before a beat boundary.
       // Edit handlers must refill synchronously rather than depend on the next 24 ms wake.
       engine.pattern.rows[0].fill(true);

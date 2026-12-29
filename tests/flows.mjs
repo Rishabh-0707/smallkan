@@ -378,8 +378,8 @@ export async function exercise(page, desktop = null) {
   await layerVolume.fill("0.35");
   await layerPan.fill("0.5");
   await arrangement.getByRole("button", { name: "Save live volume and pan", exact: true }).click();
-  await savedArrangements.selectOption({ label: "Encore" });
-  await arrangement.getByRole("button", { name: "Queue saved arrangement", exact: true }).click();
+  await arrangement.getByRole("region", { name: "Live scenes" })
+    .getByRole("button", { name: "Launch scene Encore", exact: true }).click();
   await arrangement.getByText(/Encore · Playing entry/).waitFor();
   assert.equal(await layerVolume.inputValue(), "0.8");
   assert.equal(await layerPan.inputValue(), "0.2");

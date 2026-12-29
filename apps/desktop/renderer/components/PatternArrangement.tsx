@@ -153,6 +153,32 @@ export function PatternArrangement({
         </button>
       </div>
       <div className="form-body">
+        {saved.size > 0 && (
+          <section className="scene-launcher" aria-label="Live scenes">
+            <h3>Live scenes</h3>
+            <div className="scene-pads">
+              {[...saved].map(([key, scene]) => {
+                const queued = queuedName === scene.name;
+                const active = activeName === scene.name;
+                return (
+                  <button
+                    key={key}
+                    aria-label={`Launch scene ${scene.name}`}
+                    className={queued || active ? "primary" : undefined}
+                    disabled={queued || scene.tracks.some((track) =>
+                      track.entries.some((entry) => !library.has(entry.key)),
+                    )}
+                    onClick={() => void playPatternArrangement(scene, scene.name, key)}
+                  >
+                    {scene.name}
+                    {queued && <small>Queued</small>}
+                    {active && !queued && <small>Playing</small>}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
         <label>
           Arrangement name
           <input

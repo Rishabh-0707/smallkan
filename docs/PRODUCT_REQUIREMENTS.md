@@ -2610,3 +2610,5 @@ In Overdub and Replace, store the higher of the MIDI strike velocity and peak pr
 ## Beat Lab live builds and drops
 
 A performer can queue an impact for the next bar or trigger it after a one-bar rising snare roll. Both actions follow the shared audio clock, use current pad samples and leave deck playback and stored patterns in place. Cancellation clears future hits. Breakbeat, UK funky, Jersey club and Amapiano provide editable drum grids.
+
+Saved Beat Lab arrangements appear as one-touch Live scene buttons. A scene starts or replaces the current arrangement at the next bar through the existing transport. The performer can see the queued and playing states.

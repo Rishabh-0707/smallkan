@@ -77,6 +77,41 @@ try {
       };
     };
     try {
+      const clip = engine.ctx.createBuffer(1, engine.ctx.sampleRate / 2, engine.ctx.sampleRate);
+      clip.getChannelData(0).set(clip.getChannelData(0).map((_, i) =>
+        0.2 * Math.sin(2 * Math.PI * 220 * i / engine.ctx.sampleRate),
+      ));
+      engine.setPadSample(8, clip);
+      engine.setPadSample(9, clip);
+      engine.setTempo(120);
+      engine.epoch = engine.ctx.currentTime + 0.22;
+      await engine.launchLiveClip(8, 0);
+      await engine.launchLiveClip(9, 2);
+      const oneShot = engine.liveClips.get(8);
+      const loop = engine.liveClips.get(9);
+      if (oneShot.source.loop || oneShot.source.playbackRate.value !== 1 ||
+          !loop.source.loop || Math.abs(loop.source.playbackRate.value - 0.125) > 0.001 ||
+          loop.step % 16 || oneShot.step % 4 || Math.abs(loop.start - engine.epoch) > 0.001)
+        throw Error("Live clips did not schedule quantized native sources");
+      engine.stopLiveClip(8);
+      engine.setTempo(160);
+      const retimed = engine.liveClips.get(9);
+      if (engine.liveClipState(8) || retimed.source === loop.source ||
+          retimed.step !== loop.step || retimed.start >= loop.start)
+        throw Error("Queued clip cancellation or tempo retiming failed");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const output = new Float32Array(engine.meter.fftSize);
+      engine.meter.getFloatTimeDomainData(output);
+      if (engine.liveClipState(9) !== "Playing" || !output.some((value) => Math.abs(value) > 0.001))
+        throw Error("Quantized clip did not reach the master mix");
+      engine.setTempo(192);
+      if (engine.liveClips.get(9) !== retimed)
+        throw Error("Changing the master tempo restarted a sounding loop");
+      engine.setPadSample(9, null);
+      engine.setPadSample(8, null);
+      if (engine.liveClipState(9)) throw Error("Replacing a pad left the previous clip running");
+      console.log("PASS · live clip quantization, tempo retiming, playback and cleanup");
+
       engine.setTempo(240);
       engine.epoch = engine.ctx.currentTime + 0.16;
       await engine.queuePerformanceDrop(true);

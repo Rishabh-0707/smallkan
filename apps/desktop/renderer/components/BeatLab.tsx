@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import type { PadRecordMode } from "../../../../packages/audio-engine/engine";
 import { PatternArrangement } from "./PatternArrangement";
 import { PadSampleEditor } from "./PadSampleEditor";
+import { LiveClips } from "./LiveClips";
 import {
   Drum,
   Grid3X3,
@@ -132,6 +133,7 @@ export function BeatLab() {
             {dropPending && <small role="status">Drop queued</small>}
           </section>
           <PadSampleEditor voice={voice} selectVoice={setVoice} />
+          <LiveClips />
         </section>
         <section className="panel pattern-controls">
           <div className="section-head">

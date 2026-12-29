@@ -42,6 +42,14 @@ import { position, crossGains, type Region } from "./math";
 export type ChannelControl =
   "low" | "mid" | "high" | "filter" | "volume" | "rate" | "echo" | "reverb";
 export type PadRecordMode = "overdub" | "erase" | "replace";
+export type LiveClipBars = 0 | 1 | 2 | 4;
+type LiveClip = {
+  step: number;
+  start: number;
+  bars: LiveClipBars;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+};
 type PadCell = readonly [enabled: boolean, velocity: number, chance: number];
 type PadEdit = {
   voice: number;
@@ -556,7 +564,8 @@ export class WebAudioEngine implements AudioEngine {
       this.channels.B.playing ||
       this.sequence ||
       this.metronome ||
-      this.performanceDropStep !== null
+      this.performanceDropStep !== null ||
+      this.liveClips.size > 0
     );
   }
   private diagnosticState = () =>
@@ -596,6 +605,7 @@ export class WebAudioEngine implements AudioEngine {
   private performanceNodes = new Set<AudioBufferSourceNode>();
   private performanceDropStep: number | null = null;
   private performanceBuild = false;
+  private liveClips = new Map<number, LiveClip>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
   private noteTags = new WeakMap<AudioBufferSourceNode, SequenceNote>();
@@ -900,6 +910,7 @@ export class WebAudioEngine implements AudioEngine {
         !this.sequence &&
         !this.metronome &&
         this.performanceDropStep === null &&
+        this.liveClips.size === 0 &&
         !this.channels.A.playing &&
         !this.channels.B.playing &&
         ch.track?.bpm &&
@@ -940,9 +951,20 @@ export class WebAudioEngine implements AudioEngine {
     for (const c of Object.values(this.channels))
       if (c.followBpm !== null && c.track && !canFollow(c.track, bpm))
         throw Error("Master tempo exceeds a following deck's ±25% range");
-    const beat = ((this.ctx.currentTime - this.epoch) * this.tempo) / 60;
+    const now = this.ctx.currentTime;
+    const beat = ((now - this.epoch) * this.tempo) / 60;
     this.tempo = clamp(bpm, 40, 240);
-    this.epoch = this.ctx.currentTime - (beat * 60) / this.tempo;
+    this.epoch = now - (beat * 60) / this.tempo;
+    for (const [voice, clip] of [...this.liveClips]) {
+      if (clip.start > now) {
+        this.stopLiveClip(voice);
+        this.scheduleLiveClip(voice, clip.bars, clip.step);
+      } else if (clip.bars) {
+        clip.source.playbackRate.setValueAtTime(
+          this.liveLoopRate(clip.source.buffer!, clip.bars), now,
+        );
+      }
+    }
     for (const c of Object.values(this.channels)) {
       smooth(c.delay.delayTime, 45 / this.tempo, this.ctx);
       if (c.followBpm !== null) {
@@ -1058,10 +1080,64 @@ export class WebAudioEngine implements AudioEngine {
   }
   setPadSample(voice: number, sample: AudioBuffer | null) {
     if (!Number.isInteger(voice) || !this.builtInSamples[voice]) return;
+    this.stopLiveClip(voice);
     this.samples[voice] = sample ?? this.builtInSamples[voice];
     if (this.timer) {
       this.rescheduleClock();
       this.pumpClock();
+    }
+  }
+  liveClipState(voice: number) {
+    const clip = this.liveClips.get(voice);
+    return clip ? (clip.start > this.ctx.currentTime ? "Queued" : "Playing") : null;
+  }
+  async launchLiveClip(voice: number, bars: LiveClipBars) {
+    if (![0, 1, 2, 4].includes(bars) || !Number.isInteger(voice))
+      throw Error("Invalid live clip launch");
+    const sample = this.samples[voice];
+    if (!sample || sample === this.builtInSamples[voice])
+      throw Error("Assign a WAV sample to the pad first");
+    if (this.ctx.state !== "running") await this.resumeAudio();
+    if (this.ctx.state === "closed" || this.samples[voice] !== sample || this.liveClips.has(voice)) return;
+    const division = bars ? 16 : 4;
+    const next = nextStepAt(this.ctx.currentTime + 0.1, this.tempo, this.epoch);
+    this.scheduleLiveClip(voice, bars, Math.ceil(next / division) * division);
+  }
+  private liveLoopRate(sample: AudioBuffer, bars: Exclude<LiveClipBars, 0>) {
+    return (sample.duration * this.tempo) / (bars * 240);
+  }
+  private scheduleLiveClip(voice: number, bars: LiveClipBars, step: number) {
+    const ctx = this.ctx;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    const sample = this.samples[voice];
+    const start = Math.max(ctx.currentTime, stepTime(step, this.tempo, this.epoch));
+    source.buffer = sample;
+    if (bars) {
+      source.loop = true;
+      source.playbackRate.value = this.liveLoopRate(sample, bars);
+    }
+    gain.gain.value = 0.66 * this.pattern.volumes[voice];
+    source.connect(gain).connect(this.bus);
+    const clip = { step, start, bars, source, gain };
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (this.liveClips.get(voice) === clip) this.liveClips.delete(voice);
+    };
+    this.liveClips.set(voice, clip);
+    source.start(start);
+  }
+  stopLiveClip(voice: number) {
+    const clip = this.liveClips.get(voice);
+    if (!clip) return;
+    this.liveClips.delete(voice);
+    const now = this.ctx.currentTime;
+    if (clip.start >= now) clip.source.stop(now);
+    else {
+      clip.gain.gain.setValueAtTime(clip.gain.gain.value, now);
+      clip.gain.gain.linearRampToValueAtTime(0, now + 0.01);
+      clip.source.stop(now + 0.01);
     }
   }
   async pad(v: number, velocity = 1, inputOffsetMs = 0, midi?: MidiPadSource) {
@@ -1851,6 +1927,7 @@ export class WebAudioEngine implements AudioEngine {
   async dispose() {
     this.cancelHandoff();
     this.cancelPerformanceDrop();
+    for (const voice of this.liveClips.keys()) this.stopLiveClip(voice);
     clearInterval(this.followTimer);
     clearInterval(this.diagnosticTimer);
     this.ctx.removeEventListener("statechange", this.diagnosticState);

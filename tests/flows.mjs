@@ -56,6 +56,18 @@ export async function exercise(page, desktop = null) {
     name: "pad-test.wav", mimeType: "audio/wav", buffer: fixtureWav,
   });
   await padSample.getByText("pad-test.wav · 0.100 s", { exact: true }).waitFor();
+  const clips = page.getByRole("region", { name: "Live clips", exact: true });
+  await clips.getByLabel("Clip launch mode", { exact: true }).selectOption("1");
+  await clips.getByRole("button", { name: "Launch clip on Impact", exact: true }).click();
+  await clips.getByText("Playing", { exact: true }).waitFor();
+  await page.getByTitle("Mix Studio", { exact: true }).click();
+  await page.getByRole("button", { name: "Pause Deck A", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Pause Deck B", exact: true }).waitFor();
+  await page.getByTitle("Beat Lab", { exact: true }).click();
+  await clips.getByText("Playing", { exact: true }).waitFor();
+  await clips.getByRole("button", { name: "Stop clip on Impact", exact: true }).click();
+  await clips.getByText("Playing", { exact: true }).waitFor({ state: "hidden" });
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
   await padSample.getByLabel("Import WAV sample", { exact: true }).setInputFiles({
     name: "bad.wav", mimeType: "audio/wav", buffer: Buffer.alloc(10),
   });
@@ -366,6 +378,13 @@ export async function exercise(page, desktop = null) {
   await automation.getByRole("button", { name: `Bar 3 · Pan ${Math.round(editedPan * 100)}%` }).waitFor();
   await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
   await arrangement.getByText(/Loop set · Playing entry/).waitFor();
+  await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
+  await padSample.getByLabel("Import WAV sample", { exact: true }).setInputFiles({
+    name: "scene-loop-test.wav", mimeType: "audio/wav", buffer: fixtureWav,
+  });
+  await clips.getByLabel("Clip launch mode", { exact: true }).selectOption("1");
+  await clips.getByRole("button", { name: "Launch clip on Impact", exact: true }).click();
+  await clips.getByText("Playing", { exact: true }).waitFor();
   const muteLayer = arrangement.getByRole("button", { name: "Mute track 2", exact: true });
   const soloLayer = arrangement.getByRole("button", { name: "Solo track 2", exact: true });
   assert.equal(await muteLayer.getAttribute("aria-pressed"), "true");
@@ -381,6 +400,8 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByRole("region", { name: "Live scenes" })
     .getByRole("button", { name: "Launch scene Encore", exact: true }).click();
   await arrangement.getByText(/Encore · Playing entry/).waitFor();
+  await clips.getByText("Playing", { exact: true }).waitFor();
+  await clips.getByRole("button", { name: "Stop clip on Impact", exact: true }).click();
   assert.equal(await layerVolume.inputValue(), "0.8");
   assert.equal(await layerPan.inputValue(), "0.2");
   await arrangement.getByRole("button", { name: "Play arrangement", exact: true }).waitFor();

@@ -118,6 +118,12 @@ try {
         tone[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / engine.ctx.sampleRate);
       engine.setPadSample(9, lockedSample);
       engine.setTempo(108);
+      const cancelledLaunch = engine.launchLiveClip(9, 1, true);
+      if (engine.liveClipState(9) !== "Queued") throw Error("Pending clip was unavailable for cancellation");
+      engine.stopLiveClip(9);
+      await cancelledLaunch;
+      if (engine.liveClipState(9) || engine.liveClipProcessors.size)
+        throw Error("A cancelled in-flight launch created a processor");
       engine.epoch = engine.ctx.currentTime + 0.85;
       await engine.launchLiveClip(9, 1, true);
       const locked = engine.liveClips.get(9);

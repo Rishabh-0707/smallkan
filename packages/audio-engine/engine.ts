@@ -608,6 +608,7 @@ export class WebAudioEngine implements AudioEngine {
   private performanceDropStep: number | null = null;
   private performanceBuild = false;
   private liveClips = new Map<number, LiveClip>();
+  private pendingLiveClipLaunches = new Map<number, object>();
   private liveClipProcessors = new Set<KeyLockNode>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
@@ -1087,7 +1088,8 @@ export class WebAudioEngine implements AudioEngine {
   }
   liveClipState(voice: number) {
     const clip = this.liveClips.get(voice);
-    return clip ? (clip.start > this.ctx.currentTime ? "Queued" : "Playing") : null;
+    if (clip) return clip.start > this.ctx.currentTime ? "Queued" : "Playing";
+    return this.pendingLiveClipLaunches.has(voice) ? "Queued" : null;
   }
   liveClipKeyLocked(voice: number) {
     return !!this.liveClips.get(voice)?.keyNode;
@@ -1098,12 +1100,20 @@ export class WebAudioEngine implements AudioEngine {
     const sample = this.samples[voice];
     if (!sample || sample === this.builtInSamples[voice])
       throw Error("Assign a WAV sample to the pad first");
-    if (this.ctx.state !== "running") await this.resumeAudio();
-    const locked = keyLock && bars !== 0;
-    if (locked) await registerKeyLock(this.ctx);
-    if (this.ctx.state === "closed" || this.samples[voice] !== sample || this.liveClips.has(voice)) return;
-    if (locked) this.checkLiveLockRate(this.liveLoopRate(sample, bars));
-    this.scheduleLiveClip(voice, bars, this.nextLiveClipStep(bars, locked), locked);
+    if (this.liveClips.has(voice) || this.pendingLiveClipLaunches.has(voice)) return;
+    const request = {};
+    this.pendingLiveClipLaunches.set(voice, request);
+    try {
+      if (this.ctx.state !== "running") await this.resumeAudio();
+      const locked = keyLock && bars !== 0;
+      if (locked) await registerKeyLock(this.ctx);
+      if (this.ctx.state === "closed" || this.pendingLiveClipLaunches.get(voice) !== request) return;
+      if (locked) this.checkLiveLockRate(this.liveLoopRate(sample, bars));
+      this.scheduleLiveClip(voice, bars, this.nextLiveClipStep(bars, locked), locked);
+    } finally {
+      if (this.pendingLiveClipLaunches.get(voice) === request)
+        this.pendingLiveClipLaunches.delete(voice);
+    }
   }
   private nextLiveClipStep(bars: LiveClipBars, locked: boolean) {
     const division = bars ? 16 : 4;
@@ -1199,6 +1209,7 @@ export class WebAudioEngine implements AudioEngine {
     source.start(sourceStart);
   }
   stopLiveClip(voice: number) {
+    this.pendingLiveClipLaunches.delete(voice);
     const clip = this.liveClips.get(voice);
     if (!clip) return;
     this.liveClips.delete(voice);
@@ -2001,6 +2012,7 @@ export class WebAudioEngine implements AudioEngine {
   async dispose() {
     this.cancelHandoff();
     this.cancelPerformanceDrop();
+    this.pendingLiveClipLaunches.clear();
     for (const voice of this.liveClips.keys()) this.stopLiveClip(voice);
     clearInterval(this.followTimer);
     clearInterval(this.diagnosticTimer);

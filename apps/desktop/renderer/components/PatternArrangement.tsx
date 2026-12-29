@@ -12,6 +12,7 @@ import {
   changeArrangementTrackMix,
   downloadArrangementMidi,
   editNamedArrangement,
+  launchPerformanceScene,
   patternNameLimit,
   playPatternArrangement,
   readNamedArrangements,
@@ -168,7 +169,7 @@ export function PatternArrangement({
                     disabled={queued || scene.tracks.some((track) =>
                       track.entries.some((entry) => !library.has(entry.key)),
                     )}
-                    onClick={() => void playPatternArrangement(scene, scene.name, key)}
+                    onClick={() => launchPerformanceScene(key)}
                   >
                     {scene.name}
                     {queued && <small>Queued</small>}

@@ -591,6 +591,42 @@ export async function exercise(page, desktop = null) {
         window.testMidiInput.onmidimessage({ data: Uint8Array.from(data) });
     });
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 72 · channel 4" }).waitFor();
+    // The earlier deletion check removed a pattern shared by both saved scenes.
+    await patternName.fill("Alternate groove");
+    await saveNamed.click();
+    const target = page.getByLabel("MIDI target", { exact: true });
+    await target.focus();
+    const sendPerformanceNote = (note) => page.evaluate((number) => {
+      window.testMidiInput.onmidimessage({ data: Uint8Array.of(0x93, number, 100) });
+    }, note);
+    for (const [label, note] of [
+      ["Launch clip on Impact", 101], ["Stop clip on Impact", 102],
+      ["Launch scene Loop set", 103], ["Launch scene Encore", 104],
+      ["Launch one-shot on Impact", 105],
+    ]) {
+      await target.selectOption({ label });
+      await page.getByRole("button", { name: "MIDI Learn", exact: true }).click();
+      await sendPerformanceNote(note);
+      await page.getByLabel("MIDI mapping").filter({ hasText: `Note ${note} · channel 4` }).waitFor();
+    }
+    await clips.getByLabel("Clip launch mode", { exact: true }).selectOption("1");
+    await clips.getByLabel("Key lock for new loops", { exact: true }).check();
+    await sendPerformanceNote(103);
+    await arrangement.getByText(/Loop set · Playing entry/).waitFor();
+    await sendPerformanceNote(101);
+    await clips.getByText("Playing", { exact: true }).waitFor();
+    await clips.getByText("Key locked", { exact: true }).waitFor();
+    await sendPerformanceNote(104);
+    await arrangement.getByText(/Encore · Playing entry/).waitFor();
+    await clips.getByText("Key locked", { exact: true }).waitFor();
+    await sendPerformanceNote(102);
+    await clips.getByText("Playing", { exact: true }).waitFor({ state: "hidden" });
+    await sendPerformanceNote(105);
+    await clips.getByText("Playing", { exact: true }).waitFor();
+    assert.equal(await clips.getByText("Key locked", { exact: true }).count(), 0);
+    await sendPerformanceNote(102);
+    await arrangement.getByRole("button", { name: "Stop arrangement", exact: true }).click();
+    await target.selectOption("15");
     await page.evaluate(() => {
       const start = AudioBufferSourceNode.prototype.start;
       window.midiCalibrationClicks = [];
@@ -672,6 +708,8 @@ export async function exercise(page, desktop = null) {
     });
     await page.getByLabel("MIDI target").selectOption("15");
     await page.getByLabel("MIDI mapping").filter({ hasText: "Note 81 · channel 7" }).waitFor();
+    await page.getByLabel("MIDI target").selectOption({ label: "Launch scene Encore" });
+    await page.getByLabel("MIDI mapping").filter({ hasText: "Note 104 · channel 4" }).waitFor();
     await page.getByTitle("Mix Studio", { exact: true }).click();
     await page.evaluate(() => {
       window.otherMidiInput.onmidimessage({ data: Uint8Array.from([0xb3, 21, 0]) });

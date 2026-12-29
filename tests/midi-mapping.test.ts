@@ -106,3 +106,48 @@ it("discards invalid saved bindings and duplicate assignments", () => {
   expect(result[0]).toEqual(binding);
   expect(result.slice(1)).toEqual(Array(15).fill(null));
 });
+
+it("round-trips live clip and named scene targets without claiming existing note bindings", () => {
+  const bindings = normalizeMidiPadMappings([{ channel: 3, note: 72 }]);
+  const deckBindings = normalizeMidiDeckMappings(null, bindings);
+  deckBindings[0] = { channel: 3, note: 84 };
+  deckBindings[6] = { channel: 3, note: 101 };
+  const performanceBindings = [
+    { target: "clip-launch:15", binding: { channel: 3, note: 101 } },
+    { target: "clip-stop:15", binding: { channel: 3, note: 102 } },
+    { target: "scene:encore: second set", binding: { channel: 3, note: 103 } },
+  ] as const;
+  const mappings = {
+    bindings,
+    deckBindings,
+    performanceBindings: [...performanceBindings],
+  };
+  expect(decodeMidiMapping(encodeMidiMapping(mappings))).toEqual(mappings);
+  expect(
+    decodeMidiMapping(
+      encodeMidiMapping({ bindings, deckBindings }),
+      [],
+      [...performanceBindings],
+    ),
+  ).toEqual(mappings);
+  expect(
+    decodeMidiMapping(
+      encodeMidiMapping({ ...mappings, performanceBindings: [] }),
+      [],
+      [...performanceBindings],
+    ),
+  ).toEqual({ bindings, deckBindings });
+  for (const invalid of [
+    { target: "clip-launch:16", binding: { channel: 3, note: 110 } },
+    { target: "clip-launch:15", binding: { channel: 3, note: 110 } },
+    { target: "scene:other", binding: { channel: 3, note: 84 } },
+    { target: "scene:other", binding: { channel: 3, note: 72 } },
+    { target: "scene:other", binding: { channel: 3, note: 103 } },
+  ] as const) {
+    const json = encodeMidiMapping({
+      ...mappings,
+      performanceBindings: [...performanceBindings, invalid],
+    });
+    expect(() => decodeMidiMapping(json)).toThrow();
+  }
+});

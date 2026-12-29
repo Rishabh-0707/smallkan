@@ -21,6 +21,7 @@ import {
 import { create } from "zustand";
 import {
   WebAudioEngine,
+  type LiveClipBars,
   maxArrangementBars,
   maxArrangementPatterns,
   maxArrangementTracks,
@@ -145,6 +146,8 @@ interface State {
   autoQueueBusy: boolean;
   queueBlend: number;
   queuePhrase: boolean;
+  liveClipBars: LiveClipBars;
+  liveClipKeyLock: boolean;
   rev: number;
   tracks: Track[];
   view: View;
@@ -171,6 +174,8 @@ export const useStudio = create<State>(() => ({
   autoQueueBusy: false,
   queueBlend: -1,
   queuePhrase: false,
+  liveClipBars: 0,
+  liveClipKeyLock: false,
   rev: 0,
   tracks: [],
   view: "Mix Studio",
@@ -446,6 +451,15 @@ let restoreSamples: Promise<void> | undefined;
 
 export function padSampleState(voice: number) {
   return { sample: padSamples.get(voice), busy: !padSamplesReady || busyPads.has(voice) };
+}
+export async function launchPerformanceClip(voice: number, bars?: LiveClipBars) {
+  if (padSampleState(voice).busy) return;
+  const { liveClipBars, liveClipKeyLock } = state();
+  try {
+    await audio.launchLiveClip(voice, bars ?? liveClipBars, liveClipKeyLock);
+  } catch (error) {
+    notify(message(error));
+  }
 }
 
 async function decodePadWav(wav: Blob) {
@@ -1061,6 +1075,11 @@ export async function playPatternArrangement(draft: PatternArrangementDraft, nam
   } catch (e) {
     notify(message(e));
   }
+}
+export function launchPerformanceScene(key: string) {
+  const scene = readNamedArrangements().get(key);
+  if (!scene) return notify("That saved scene is no longer available");
+  void playPatternArrangement(scene, scene.name, key);
 }
 
 export function changeArrangementTrackMix<K extends keyof ArrangementTrackMix>(index: number, control: K, value: ArrangementTrackMix[K]) {

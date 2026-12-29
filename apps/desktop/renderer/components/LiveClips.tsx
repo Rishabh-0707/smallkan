@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { voices } from "../../../../packages/beat-engine/pattern";
 import type { LiveClipBars } from "../../../../packages/audio-engine/engine";
-import { audio, message, notify, padSampleState } from "../studio";
+import {
+  audio,
+  launchPerformanceClip,
+  padSampleState,
+  patch,
+  useStudio,
+} from "../studio";
 
 export function LiveClips() {
-  const [bars, setBars] = useState<LiveClipBars>(0);
-  const [keyLock, setKeyLock] = useState(false);
+  const bars = useStudio((state) => state.liveClipBars);
+  const keyLock = useStudio((state) => state.liveClipKeyLock);
   const [status, setStatus] = useState(clipStatuses);
   const states = status.split("|");
   useEffect(() => {
@@ -27,7 +33,9 @@ export function LiveClips() {
               aria-label="Clip launch mode"
               value={bars}
               onChange={(event) =>
-                setBars(Number(event.target.value) as LiveClipBars)
+                patch({
+                  liveClipBars: Number(event.target.value) as LiveClipBars,
+                })
               }
             >
               <option value={0}>One-shot · next beat</option>
@@ -41,7 +49,9 @@ export function LiveClips() {
               <input
                 type="checkbox"
                 checked={keyLock}
-                onChange={(event) => setKeyLock(event.target.checked)}
+                onChange={(event) =>
+                  patch({ liveClipKeyLock: event.target.checked })
+                }
               />
               Key lock for new loops
             </label>
@@ -55,10 +65,9 @@ export function LiveClips() {
                     aria-label={`Launch clip on ${name}`}
                     disabled={busy || !!state}
                     onClick={() =>
-                      void audio
-                        .launchLiveClip(index, bars, keyLock)
-                        .then(() => setStatus(clipStatuses()))
-                        .catch((error) => notify(message(error)))
+                      void launchPerformanceClip(index).then(() =>
+                        setStatus(clipStatuses()),
+                      )
                     }
                   >
                     {sample.name}

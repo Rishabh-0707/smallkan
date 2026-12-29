@@ -2616,3 +2616,7 @@ Saved Beat Lab arrangements appear as one-touch Live scene buttons. A scene star
 ## Quantized clips over live scenes
 
 Imported pad WAVs and trimmed slices can launch as one-shots on the next master beat or as tempo-fitted one-, two-, or four-bar loops on the next bar. Native sources mix alongside the decks and active arrangement. Scenes do not reset clips. Tempo changes retime queued starts and update live loop speed. An optional key-lock processor preserves loop pitch within the supported 0.75×–1.25× fitting range. It starts processing before the audible boundary, mirrors live tempo changes, and corrects the phase difference from its buffered audio while the source continues to play. Without key lock, loop fitting shifts pitch. Cancelling a queued clip, replacing its pad assignment and disposing the engine release its source.
+
+## MIDI Learn for live performance
+
+Per-controller Note On bindings can launch or stop each imported pad clip and launch a named scene. Clip launch commands share quantization and key-lock settings with the panel. Scene targets use saved names, and switching uses the normal next-bar transport. Profile exchange preserves earlier pad and deck mappings.

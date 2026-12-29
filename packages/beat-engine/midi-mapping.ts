@@ -12,7 +12,34 @@ export interface MidiController {
 export interface MidiControllerProfile extends MidiController {
   bindings: (MidiPadBinding | null)[];
   deckBindings: (MidiPadBinding | null)[];
+  performanceBindings?: MidiPerformanceBinding[];
   inputOffsetMs: number;
+}
+export type MidiPerformanceTarget =
+  | `clip-launch:${number}`
+  | `clip-shot:${number}`
+  | `clip-stop:${number}`
+  | `scene:${string}`;
+export interface MidiPerformanceBinding {
+  target: MidiPerformanceTarget;
+  binding: MidiPadBinding;
+}
+export const MIDI_PERFORMANCE_LIMIT = 72;
+
+export function isMidiPerformanceTarget(
+  value: unknown,
+): value is MidiPerformanceTarget {
+  if (typeof value !== "string") return false;
+  if (value.startsWith("scene:")) {
+    const key = value.slice(6);
+    return (
+      !!key &&
+      key.length <= 96 &&
+      key.trim() === key &&
+      key.toLowerCase() === key
+    );
+  }
+  return /^(?:clip-launch|clip-shot|clip-stop):(?:[0-9]|1[0-5])$/.test(value);
 }
 export const MIDI_DECK_TARGETS = [
   { name: "Deck A Play", type: "play", id: "A" },
@@ -56,6 +83,7 @@ export function loadMidiProfiles(
       name: "Default",
       bindings: normalizeMidiPadMappings(legacy),
       deckBindings: normalizeMidiDeckMappings(null, []),
+      performanceBindings: [],
       inputOffsetMs: 0,
     },
   ];
@@ -75,12 +103,18 @@ export function loadMidiProfiles(
       entry.deckBindings,
       bindings,
     );
+    const performanceBindings = normalizePerformanceBindings(
+      entry.performanceBindings,
+      bindings,
+      deckBindings,
+    );
     if (entry.id === "")
       profiles[0] = {
         id: "",
         name: "Default",
         bindings,
         deckBindings,
+        performanceBindings,
         inputOffsetMs: 0,
       };
     else if (
@@ -92,6 +126,7 @@ export function loadMidiProfiles(
         name: entry.name,
         bindings,
         deckBindings,
+        performanceBindings,
         inputOffsetMs: normalizeMidiOffset(entry.inputOffsetMs),
       });
     }
@@ -99,11 +134,24 @@ export function loadMidiProfiles(
   return profiles;
 }
 
-type MidiMappings = Pick<MidiControllerProfile, "bindings" | "deckBindings">;
+type MidiMappings = Pick<
+  MidiControllerProfile,
+  "bindings" | "deckBindings" | "performanceBindings"
+>;
 
-export function encodeMidiMapping({ bindings, deckBindings }: MidiMappings) {
+export function encodeMidiMapping({
+  bindings,
+  deckBindings,
+  performanceBindings,
+}: MidiMappings) {
   return JSON.stringify(
-    { format: "smallkan-midi-profile", version: 2, bindings, deckBindings },
+    {
+      format: "smallkan-midi-profile",
+      version: 2,
+      bindings,
+      deckBindings,
+      performanceBindings,
+    },
     null,
     2,
   );
@@ -112,6 +160,7 @@ export function encodeMidiMapping({ bindings, deckBindings }: MidiMappings) {
 export function decodeMidiMapping(
   text: string,
   existingDeckBindings = normalizeMidiDeckMappings(null, []),
+  existingPerformanceBindings: MidiPerformanceBinding[] = [],
 ): MidiMappings {
   if (text.length > MIDI_MAPPING_FILE_LIMIT)
     throw Error("MIDI mapping file is too large");
@@ -140,7 +189,50 @@ export function decodeMidiMapping(
     deckBindings.some((binding, i) => binding === null && controls[i] !== null)
   )
     throw Error("Invalid, duplicate or conflicting MIDI binding");
-  return { bindings, deckBindings };
+  const performance =
+    legacy || data.performanceBindings === undefined
+      ? existingPerformanceBindings
+      : data.performanceBindings;
+  if (
+    !Array.isArray(performance) ||
+    performance.length > MIDI_PERFORMANCE_LIMIT
+  )
+    throw Error("Invalid Smallkan performance mappings");
+  const performanceBindings = normalizePerformanceBindings(
+    performance,
+    bindings,
+    deckBindings,
+  );
+  if (performanceBindings.length !== performance.length)
+    throw Error("Invalid or conflicting MIDI performance binding");
+  return performanceBindings.length
+    ? { bindings, deckBindings, performanceBindings }
+    : { bindings, deckBindings };
+}
+
+function normalizePerformanceBindings(
+  value: unknown,
+  pads: readonly (MidiPadBinding | null)[],
+  controls: readonly (MidiPadBinding | null)[],
+) {
+  const occupied = [
+    ...pads,
+    ...controls.filter((_, i) => !midiTargetUsesCC(i)),
+  ];
+  const result: MidiPerformanceBinding[] = [];
+  if (!Array.isArray(value)) return result;
+  for (const entry of value.slice(0, MIDI_PERFORMANCE_LIMIT)) {
+    if (
+      !isMidiPerformanceTarget(entry?.target) ||
+      result.some((item) => item.target === entry.target)
+    )
+      continue;
+    const [binding] = normalizeBindings([entry.binding], 1, occupied);
+    if (!binding) continue;
+    occupied.push(binding);
+    result.push({ target: entry.target, binding });
+  }
+  return result;
 }
 
 export function sameMidiBinding(

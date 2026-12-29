@@ -3,15 +3,18 @@ import {
   decodeMidiMapping,
   encodeMidiMapping,
   loadMidiProfiles,
+  isMidiPerformanceTarget,
   MIDI_DECK_TARGETS,
   MIDI_MAPPING_FILE_LIMIT,
   MIDI_PROFILE_LIMIT,
+  MIDI_PERFORMANCE_LIMIT,
   midiPadFor,
   midiTargetUsesCC,
   sameMidiBinding,
   type MidiController,
   type MidiControllerProfile,
   type MidiPadBinding,
+  type MidiPerformanceTarget,
 } from "../../../../packages/beat-engine/midi-mapping";
 import { voices } from "../../../../packages/beat-engine/pattern";
 import {
@@ -25,7 +28,9 @@ import {
   type MidiPickupState,
 } from "../../../../packages/beat-engine/midi-pickup";
 import { bounds } from "../../../../packages/audio-engine/engine";
-import { audio, command, notify, readSaved, refresh, save } from "../studio";
+import { audio, command, launchPerformanceClip, launchPerformanceScene, notify, readNamedArrangements, readSaved, refresh, save } from "../studio";
+
+type MidiTarget = number | MidiPerformanceTarget;
 
 type NativeMidiEvent =
   | { type: "message"; controller: string; data: number[] }
@@ -61,7 +66,8 @@ export function MidiPads() {
   );
   const currentProfiles = useRef(profiles);
   const [selectedController, setSelectedController] = useState("");
-  const [selectedTarget, setSelectedTarget] = useState(0);
+  const [selectedTarget, setSelectedTarget] = useState<MidiTarget>(0);
+  const [scenes, setScenes] = useState(readNamedArrangements);
   const [learning, setLearning] = useState(false);
   const [calibrationProgress, setCalibrationProgress] = useState<number | null>(
     null,
@@ -75,7 +81,7 @@ export function MidiPads() {
   } | null>(null);
   const learnTarget = useRef<{
     controller: MidiController;
-    index: number;
+    index: MidiTarget;
   } | null>(null);
   const importField = useRef<HTMLInputElement>(null);
   const native = window.nativeMidiPads;
@@ -95,10 +101,11 @@ export function MidiPads() {
     bindings: MidiControllerProfile["bindings"],
     deckBindings = profileFor(controller.id).deckBindings,
     inputOffsetMs = profileFor(controller.id).inputOffsetMs,
+    performanceBindings = profileFor(controller.id).performanceBindings,
   ) {
     const next = [...currentProfiles.current];
     const index = next.findIndex(({ id }) => id === controller.id);
-    const entry = { ...controller, bindings, deckBindings, inputOffsetMs };
+    const entry = { ...controller, bindings, deckBindings, inputOffsetMs, performanceBindings };
     if (index >= 0) next[index] = entry;
     else if (next.length <= MIDI_PROFILE_LIMIT) next.push(entry);
     else return notify("Remove a controller profile before saving another");
@@ -112,15 +119,28 @@ export function MidiPads() {
   }
   function updateTarget(
     controller: MidiController,
-    index: number,
+    index: MidiTarget,
     binding: MidiPadBinding | null,
   ) {
     const profile = profileFor(controller.id);
+    if (typeof index === "string") {
+      const performanceBindings = (profile.performanceBindings ?? []).filter((entry) => entry.target !== index);
+      if (binding) {
+        if (performanceBindings.length >= MIDI_PERFORMANCE_LIMIT) {
+          notify("Clear an existing performance mapping before adding another");
+          return false;
+        }
+        performanceBindings.push({ target: index, binding });
+      }
+      updateBindings(controller, profile.bindings, profile.deckBindings, profile.inputOffsetMs, performanceBindings);
+      return true;
+    }
     const bindings = [...profile.bindings];
     const deckBindings = [...profile.deckBindings];
     if (index < voices.length) bindings[index] = binding;
     else deckBindings[index - voices.length] = binding;
     updateBindings(controller, bindings, deckBindings);
+    return true;
   }
   function cancelLearn() {
     learnTarget.current = null;
@@ -234,19 +254,20 @@ export function MidiPads() {
         (!target.controller.id || target.controller.id === controller)
       ) {
         const cc = type === "cc";
-        if (midiTargetUsesCC(target.index - voices.length) !== cc) return;
+        if ((typeof target.index === "number" && midiTargetUsesCC(target.index - voices.length)) !== cc) return;
         const profile = profileFor(target.controller.id);
         const owner = [...profile.bindings, ...profile.deckBindings].findIndex(
           (binding, index) =>
             midiTargetUsesCC(index - voices.length) === cc &&
             sameMidiBinding(binding, input),
         );
-        if (owner >= 0 && owner !== target.index) {
+        const performanceOwner = !cc && profile.performanceBindings?.find(({ binding }) => sameMidiBinding(binding, input));
+        if ((owner >= 0 && owner !== target.index) ||
+            (performanceOwner && performanceOwner.target !== target.index)) {
           notify("That MIDI message already has an assignment in this profile");
           return;
         }
-        updateTarget(target.controller, target.index, input);
-        cancelLearn();
+        if (updateTarget(target.controller, target.index, input)) cancelLearn();
         return;
       }
       const profile = profileFor(controller);
@@ -306,6 +327,17 @@ export function MidiPads() {
         return;
       }
       if (type === "cc") return;
+      const performance = profile.performanceBindings?.find(({ binding }) => sameMidiBinding(binding, input));
+      if (performance) {
+        const separator = performance.target.indexOf(":");
+        const kind = performance.target.slice(0, separator);
+        const target = performance.target.slice(separator + 1);
+        if (kind === "clip-launch") void launchPerformanceClip(Number(target));
+        else if (kind === "clip-shot") void launchPerformanceClip(Number(target), 0);
+        else if (kind === "clip-stop") audio.stopLiveClip(Number(target));
+        else launchPerformanceScene(target);
+        return;
+      }
       const pad = midiPadFor(profile.bindings, input);
       if (pad >= 0)
         void command({
@@ -388,15 +420,28 @@ export function MidiPads() {
   for (const controller of controllers) choices.set(controller.id, controller);
   const controller = choices.get(selectedController) ?? profiles[0];
   const profile = profiles.find(({ id }) => id === controller.id);
-  const { bindings, deckBindings } = profile ?? profiles[0];
-  const padTarget = selectedTarget < voices.length;
-  const ccTarget = midiTargetUsesCC(selectedTarget - voices.length);
-  const targetName = padTarget
-    ? voices[selectedTarget]
-    : MIDI_DECK_TARGETS[selectedTarget - voices.length].name;
-  const binding = padTarget
-    ? bindings[selectedTarget]
-    : deckBindings[selectedTarget - voices.length];
+  const { bindings, deckBindings, performanceBindings = [] } = profile ?? profiles[0];
+  const clipTargets = voices.flatMap((name, i) => [
+    [`clip-launch:${i}`, `Launch clip on ${name}`],
+    [`clip-shot:${i}`, `Launch one-shot on ${name}`],
+    [`clip-stop:${i}`, `Stop clip on ${name}`],
+  ] as const);
+  const sceneTargets = new Map<string, string>(
+    [...scenes].map(([key, { name }]) => [`scene:${key}`, `Launch scene ${name}`]),
+  );
+  for (const { target } of performanceBindings)
+    if (target.startsWith("scene:") && !sceneTargets.has(target))
+      sceneTargets.set(target, `Missing scene: ${target.slice(6)}`);
+  if (typeof selectedTarget === "string" && selectedTarget.startsWith("scene:") && !sceneTargets.has(selectedTarget))
+    sceneTargets.set(selectedTarget, `Missing scene: ${selectedTarget.slice(6)}`);
+  const padTarget = typeof selectedTarget === "number" && selectedTarget < voices.length;
+  const ccTarget = typeof selectedTarget === "number" && midiTargetUsesCC(selectedTarget - voices.length);
+  const targetName = typeof selectedTarget === "number"
+    ? (padTarget ? voices[selectedTarget] : MIDI_DECK_TARGETS[selectedTarget - voices.length].name)
+    : (sceneTargets.get(selectedTarget) ?? clipTargets.find(([key]) => key === selectedTarget)?.[1]);
+  const binding = typeof selectedTarget === "number"
+    ? (padTarget ? bindings[selectedTarget] : deckBindings[selectedTarget - voices.length])
+    : performanceBindings.find(({ target }) => target === selectedTarget)?.binding;
   return (
     <div className="collection-tools">
       <button
@@ -544,9 +589,11 @@ export function MidiPads() {
         <select
           aria-label="MIDI target"
           value={selectedTarget}
+          onFocus={() => setScenes(readNamedArrangements())}
           onChange={(event) => {
             cancelLearn();
-            setSelectedTarget(Number(event.target.value));
+            const target = event.target.value;
+            setSelectedTarget(isMidiPerformanceTarget(target) ? target : Number(target));
           }}
         >
           <optgroup label="Pads">
@@ -556,6 +603,14 @@ export function MidiPads() {
               </option>
             ))}
           </optgroup>
+          <optgroup label="Live clips">
+            {clipTargets.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </optgroup>
+          {sceneTargets.size > 0 && (
+            <optgroup label="Live scenes">
+              {[...sceneTargets].map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </optgroup>
+          )}
           <optgroup label="Deck and mixer">
             {MIDI_DECK_TARGETS.map(({ name }, i) => (
               <option key={name} value={voices.length + i}>
@@ -569,7 +624,7 @@ export function MidiPads() {
         {binding
           ? `${ccTarget ? "CC" : "Note"} ${binding.note} · channel ${binding.channel + 1}`
           : padTarget
-            ? `Default note ${36 + selectedTarget} · any channel`
+            ? `Default note ${36 + Number(selectedTarget)} · any channel`
             : "Unassigned"}
       </output>
       <button
@@ -617,12 +672,15 @@ export function MidiPads() {
             const imported = decodeMidiMapping(
               text,
               profileFor(controller.id).deckBindings,
+              profileFor(controller.id).performanceBindings,
             );
             cancelLearn();
             updateBindings(
               controller,
               imported.bindings,
               imported.deckBindings,
+              profileFor(controller.id).inputOffsetMs,
+              imported.performanceBindings ?? [],
             );
           } catch {
             notify("Invalid or conflicting Smallkan MIDI mapping file");
@@ -635,7 +693,7 @@ export function MidiPads() {
       <button
         onClick={() => {
           const url = URL.createObjectURL(
-            new Blob([encodeMidiMapping({ bindings, deckBindings })], {
+            new Blob([encodeMidiMapping({ bindings, deckBindings, performanceBindings })], {
               type: "application/json",
             }),
           );

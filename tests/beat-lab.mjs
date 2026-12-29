@@ -112,6 +112,55 @@ try {
       if (engine.liveClipState(9)) throw Error("Replacing a pad left the previous clip running");
       console.log("PASS · live clip quantization, tempo retiming, playback and cleanup");
 
+      const lockedSample = engine.ctx.createBuffer(1, engine.ctx.sampleRate * 2, engine.ctx.sampleRate);
+      const tone = lockedSample.getChannelData(0);
+      for (let i = 0; i < tone.length; i++)
+        tone[i] = 0.2 * Math.sin(2 * Math.PI * 220 * i / engine.ctx.sampleRate);
+      engine.setPadSample(9, lockedSample);
+      engine.setTempo(108);
+      engine.epoch = engine.ctx.currentTime + 0.85;
+      await engine.launchLiveClip(9, 1, true);
+      const locked = engine.liveClips.get(9);
+      if (!locked?.keyNode || !engine.liveClipKeyLocked(9) ||
+          Math.abs(locked.start - engine.epoch) > 0.001 ||
+          Math.abs(locked.start - locked.timing.at - engine.liveClipDelay) > 0.001)
+        throw Error("Key lock did not reserve preroll before the audible downbeat");
+      const analyser = engine.ctx.createAnalyser();
+      analyser.fftSize = 8192;
+      engine.bus.connect(analyser);
+      const pcm = new Float32Array(analyser.fftSize);
+      const pitch = () => {
+        analyser.getFloatTimeDomainData(pcm);
+        const crossings = [];
+        for (let i = 1; i < pcm.length; i++)
+          if (pcm[i - 1] <= 0 && pcm[i] > 0) crossings.push(i);
+        return (crossings.length - 1) * engine.ctx.sampleRate / (crossings.at(-1) - crossings[0]);
+      };
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      const beforePitch = pitch();
+      engine.setTempo(132);
+      if (engine.liveClips.get(9) !== locked || locked.timing.rate !== 1.1)
+        throw Error("Tempo change replaced the sounding key-locked loop");
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const afterPitch = pitch();
+      if (![beforePitch, afterPitch].every((hz) => Math.abs(hz - 220) < 2))
+        throw Error(`Locked loop pitch changed at the master output (${beforePitch}, ${afterPitch})`);
+      let rejectedTempo = false;
+      try {
+        engine.setTempo(192);
+      } catch (error) {
+        rejectedTempo = error.message.includes("Loop Key lock");
+      }
+      if (!rejectedTempo || engine.tempo !== 132 || engine.liveClips.get(9) !== locked)
+        throw Error("An unsupported master tempo disturbed the locked loop");
+      analyser.disconnect();
+      engine.setPadSample(9, null);
+      const cleanupDeadline = performance.now() + 2500;
+      while (engine.liveClipProcessors.size && performance.now() < cleanupDeadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      if (engine.liveClipKeyLocked(9) || engine.liveClipProcessors.size)
+        throw Error("Replacing the pad left a live key-lock processor");
+
       engine.setTempo(240);
       engine.epoch = engine.ctx.currentTime + 0.16;
       await engine.queuePerformanceDrop(true);

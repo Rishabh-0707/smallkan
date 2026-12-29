@@ -379,10 +379,17 @@ export async function exercise(page, desktop = null) {
   await arrangement.getByRole("button", { name: "Play saved arrangement", exact: true }).click();
   await arrangement.getByText(/Loop set · Playing entry/).waitFor();
   await padSample.getByLabel("Pad for sample", { exact: true }).selectOption("15");
+  const sceneLoop = Buffer.alloc(44 + 2 * 8000 * 2);
+  fixtureWav.copy(sceneLoop, 0, 0, 44);
+  sceneLoop.writeUInt32LE(sceneLoop.length - 8, 4);
+  sceneLoop.writeUInt32LE(sceneLoop.length - 44, 40);
+  for (let i = 0; i < 16000; i++)
+    sceneLoop.writeInt16LE(Math.round(4000 * Math.sin(2 * Math.PI * 220 * i / 8000)), 44 + i * 2);
   await padSample.getByLabel("Import WAV sample", { exact: true }).setInputFiles({
-    name: "scene-loop-test.wav", mimeType: "audio/wav", buffer: fixtureWav,
+    name: "scene-loop-test.wav", mimeType: "audio/wav", buffer: sceneLoop,
   });
   await clips.getByLabel("Clip launch mode", { exact: true }).selectOption("1");
+  await clips.getByLabel("Key lock for new loops", { exact: true }).check();
   await clips.getByRole("button", { name: "Launch clip on Impact", exact: true }).click();
   await clips.getByText("Playing", { exact: true }).waitFor();
   const muteLayer = arrangement.getByRole("button", { name: "Mute track 2", exact: true });
@@ -401,6 +408,7 @@ export async function exercise(page, desktop = null) {
     .getByRole("button", { name: "Launch scene Encore", exact: true }).click();
   await arrangement.getByText(/Encore · Playing entry/).waitFor();
   await clips.getByText("Playing", { exact: true }).waitFor();
+  await clips.getByText("Key locked", { exact: true }).waitFor();
   await clips.getByRole("button", { name: "Stop clip on Impact", exact: true }).click();
   assert.equal(await layerVolume.inputValue(), "0.8");
   assert.equal(await layerPan.inputValue(), "0.2");

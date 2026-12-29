@@ -49,6 +49,8 @@ type LiveClip = {
   bars: LiveClipBars;
   source: AudioBufferSourceNode;
   gain: GainNode;
+  keyNode?: KeyLockNode;
+  timing?: { at: number; offset: number; until: number; catchUpRate: number; rate: number };
 };
 type PadCell = readonly [enabled: boolean, velocity: number, chance: number];
 type PadEdit = {
@@ -606,6 +608,7 @@ export class WebAudioEngine implements AudioEngine {
   private performanceDropStep: number | null = null;
   private performanceBuild = false;
   private liveClips = new Map<number, LiveClip>();
+  private liveClipProcessors = new Set<KeyLockNode>();
   private startTimes = new WeakMap<AudioBufferSourceNode, number>();
   private nominalTimes = new WeakMap<AudioBufferSourceNode, number>();
   private noteTags = new WeakMap<AudioBufferSourceNode, SequenceNote>();
@@ -951,20 +954,15 @@ export class WebAudioEngine implements AudioEngine {
     for (const c of Object.values(this.channels))
       if (c.followBpm !== null && c.track && !canFollow(c.track, bpm))
         throw Error("Master tempo exceeds a following deck's ±25% range");
+    for (const clip of this.liveClips.values())
+      if (clip.keyNode && clip.bars)
+        this.checkLiveLockRate(this.liveLoopRate(clip.source.buffer!, clip.bars, bpm));
+    const tempoChanged = bpm !== this.tempo;
     const now = this.ctx.currentTime;
     const beat = ((now - this.epoch) * this.tempo) / 60;
     this.tempo = clamp(bpm, 40, 240);
     this.epoch = now - (beat * 60) / this.tempo;
-    for (const [voice, clip] of [...this.liveClips]) {
-      if (clip.start > now) {
-        this.stopLiveClip(voice);
-        this.scheduleLiveClip(voice, clip.bars, clip.step);
-      } else if (clip.bars) {
-        clip.source.playbackRate.setValueAtTime(
-          this.liveLoopRate(clip.source.buffer!, clip.bars), now,
-        );
-      }
-    }
+    if (tempoChanged) this.retimeLiveClips(now);
     for (const c of Object.values(this.channels)) {
       smooth(c.delay.delayTime, 45 / this.tempo, this.ctx);
       if (c.followBpm !== null) {
@@ -1091,49 +1089,125 @@ export class WebAudioEngine implements AudioEngine {
     const clip = this.liveClips.get(voice);
     return clip ? (clip.start > this.ctx.currentTime ? "Queued" : "Playing") : null;
   }
-  async launchLiveClip(voice: number, bars: LiveClipBars) {
+  liveClipKeyLocked(voice: number) {
+    return !!this.liveClips.get(voice)?.keyNode;
+  }
+  async launchLiveClip(voice: number, bars: LiveClipBars, keyLock = false) {
     if (![0, 1, 2, 4].includes(bars) || !Number.isInteger(voice))
       throw Error("Invalid live clip launch");
     const sample = this.samples[voice];
     if (!sample || sample === this.builtInSamples[voice])
       throw Error("Assign a WAV sample to the pad first");
     if (this.ctx.state !== "running") await this.resumeAudio();
+    const locked = keyLock && bars !== 0;
+    if (locked) await registerKeyLock(this.ctx);
     if (this.ctx.state === "closed" || this.samples[voice] !== sample || this.liveClips.has(voice)) return;
+    if (locked) this.checkLiveLockRate(this.liveLoopRate(sample, bars));
+    this.scheduleLiveClip(voice, bars, this.nextLiveClipStep(bars, locked), locked);
+  }
+  private nextLiveClipStep(bars: LiveClipBars, locked: boolean) {
     const division = bars ? 16 : 4;
-    const next = nextStepAt(this.ctx.currentTime + 0.1, this.tempo, this.epoch);
-    this.scheduleLiveClip(voice, bars, Math.ceil(next / division) * division);
+    const lead = 0.1 + (locked ? this.liveClipDelay : 0);
+    const next = nextStepAt(this.ctx.currentTime + lead, this.tempo, this.epoch);
+    return Math.ceil(next / division) * division;
   }
-  private liveLoopRate(sample: AudioBuffer, bars: Exclude<LiveClipBars, 0>) {
-    return (sample.duration * this.tempo) / (bars * 240);
+  private get liveClipDelay() {
+    return keyLockDelayFrames(this.ctx.sampleRate) / this.ctx.sampleRate;
   }
-  private scheduleLiveClip(voice: number, bars: LiveClipBars, step: number) {
+  private liveLoopRate(sample: AudioBuffer, bars: Exclude<LiveClipBars, 0>, tempo = this.tempo) {
+    return (sample.duration * tempo) / (bars * 240);
+  }
+  private checkLiveLockRate(rate: number) {
+    if (rate < 0.75 || rate > 1.25)
+      throw Error("Loop Key lock needs 0.75×–1.25× speed. Adjust the clip length or bar count, or turn loop Key lock off.");
+  }
+  private retimeLiveClips(now: number) {
+    for (const [voice, clip] of [...this.liveClips]) {
+      if (clip.start > now) {
+        const locked = !!clip.keyNode;
+        const enoughLead = stepTime(clip.step, this.tempo, this.epoch) > now + this.liveClipDelay + 0.02;
+        this.stopLiveClip(voice);
+        this.scheduleLiveClip(voice, clip.bars,
+          locked && !enoughLead ? this.nextLiveClipStep(clip.bars, true) : clip.step, locked);
+      } else if (clip.bars) {
+        const sample = clip.source.buffer!;
+        const rate = this.liveLoopRate(sample, clip.bars);
+        if (clip.keyNode && clip.timing) {
+          // The processor already holds the next 200 ms. Correct the resulting
+          // phase difference gradually, keeping the source and processor running.
+          const previous = clip.timing;
+          const offset = previous.offset +
+            (Math.min(now, previous.until) - previous.at) * previous.catchUpRate +
+            Math.max(0, now - previous.until) * previous.rate;
+          const expected = (now + this.liveClipDelay - this.epoch - clip.step * 15 / this.tempo) * rate;
+          const error = expected - offset;
+          const duration = Math.max(0.75, Math.abs(error) / 0.1);
+          const catchUpRate = rate + error / duration;
+          const until = now + duration;
+          for (const param of [clip.source.playbackRate, clip.keyNode.rate]) {
+            param.cancelScheduledValues(now);
+            param.setValueAtTime(catchUpRate, now);
+            param.setValueAtTime(rate, until);
+          }
+          clip.timing = { at: now, offset, until, catchUpRate, rate };
+        } else clip.source.playbackRate.setValueAtTime(rate, now);
+      }
+    }
+  }
+  private scheduleLiveClip(voice: number, bars: LiveClipBars, step: number, locked = false) {
     const ctx = this.ctx;
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
     const sample = this.samples[voice];
     const start = Math.max(ctx.currentTime, stepTime(step, this.tempo, this.epoch));
+    const sourceStart = locked ? start - this.liveClipDelay : start;
     source.buffer = sample;
     if (bars) {
       source.loop = true;
       source.playbackRate.value = this.liveLoopRate(sample, bars);
     }
-    gain.gain.value = 0.66 * this.pattern.volumes[voice];
-    source.connect(gain).connect(this.bus);
-    const clip = { step, start, bars, source, gain };
+    const level = 0.66 * this.pattern.volumes[voice];
+    const clip: LiveClip = { step, start, bars, source, gain };
+    if (locked) {
+      const keyNode = new KeyLockNode(ctx, sourceStart);
+      const rate = source.playbackRate.value;
+      keyNode.rate.value = rate;
+      this.liveClipProcessors.add(keyNode);
+      clip.keyNode = keyNode;
+      clip.timing = { at: sourceStart, offset: 0, until: sourceStart, catchUpRate: rate, rate };
+      keyNode.addEventListener("processorerror", () => {
+        if (this.liveClips.get(voice) !== clip) return;
+        this.stopLiveClip(voice);
+        this.onKeyLockError("Live loop stopped because its key-lock processor failed.");
+      });
+      gain.gain.value = 0;
+      gain.gain.setValueAtTime(level, start);
+      source.connect(keyNode).connect(gain);
+    } else {
+      gain.gain.value = level;
+      source.connect(gain);
+    }
+    gain.connect(this.bus);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
+      const keyNode = clip.keyNode;
+      if (keyNode) void keyNode.dispose().finally(() => this.liveClipProcessors.delete(keyNode));
       if (this.liveClips.get(voice) === clip) this.liveClips.delete(voice);
     };
     this.liveClips.set(voice, clip);
-    source.start(start);
+    source.start(sourceStart);
   }
   stopLiveClip(voice: number) {
     const clip = this.liveClips.get(voice);
     if (!clip) return;
     this.liveClips.delete(voice);
     const now = this.ctx.currentTime;
-    if (clip.start >= now) clip.source.stop(now);
+    if (clip.start >= now) {
+      clip.gain.gain.cancelScheduledValues(now);
+      clip.gain.gain.value = 0;
+      clip.source.stop(now);
+    }
     else {
       clip.gain.gain.setValueAtTime(clip.gain.gain.value, now);
       clip.gain.gain.linearRampToValueAtTime(0, now + 0.01);
@@ -1937,7 +2011,8 @@ export class WebAudioEngine implements AudioEngine {
     this.record?.stop();
     deckIDs.forEach((id) => this.channels[id].pause());
     await Promise.all(
-      Object.values(this.channels).map((c) => c.drainKeyNodes()),
+      [...Object.values(this.channels).map((c) => c.drainKeyNodes()),
+        ...[...this.liveClipProcessors].map((node) => node.dispose())],
     );
     await this.ctx.close();
   }

@@ -5,6 +5,7 @@ import { audio, message, notify, padSampleState } from "../studio";
 
 export function LiveClips() {
   const [bars, setBars] = useState<LiveClipBars>(0);
+  const [keyLock, setKeyLock] = useState(false);
   const [status, setStatus] = useState(clipStatuses);
   const states = status.split("|");
   useEffect(() => {
@@ -35,6 +36,16 @@ export function LiveClips() {
               <option value={4}>4-bar loop · next bar</option>
             </select>
           </label>
+          {bars !== 0 && (
+            <label>
+              <input
+                type="checkbox"
+                checked={keyLock}
+                onChange={(event) => setKeyLock(event.target.checked)}
+              />
+              Key lock for new loops
+            </label>
+          )}
           <div className="scene-pads">
             {pads.map(({ name, index, sample, busy }) => {
               const state = states[index];
@@ -45,13 +56,16 @@ export function LiveClips() {
                     disabled={busy || !!state}
                     onClick={() =>
                       void audio
-                        .launchLiveClip(index, bars)
+                        .launchLiveClip(index, bars, keyLock)
                         .then(() => setStatus(clipStatuses()))
                         .catch((error) => notify(message(error)))
                     }
                   >
                     {sample.name}
                     <small>{state || name}</small>
+                    {state && audio.liveClipKeyLocked(index) && (
+                      <small>Key locked</small>
+                    )}
                   </button>
                   {state && (
                     <button

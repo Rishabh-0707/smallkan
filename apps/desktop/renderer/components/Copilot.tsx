@@ -9,12 +9,19 @@ import {
 import { tempoAt } from "../../../../packages/audio-engine/grid";
 import { crossGains } from "../../../../packages/audio-engine/math";
 import {
+  suggestEntryWindows,
+  type EntryWindow,
+} from "../../../../packages/intelligence/entry-windows";
+import {
   mixGoals,
   recommendBeat,
   recommendTracks,
   type MixGoal,
 } from "../../../../packages/intelligence/live-guide";
-import type { DeckID } from "../../../../packages/music-library/types";
+import {
+  timeLabel,
+  type DeckID,
+} from "../../../../packages/music-library/types";
 import {
   applyCopilotBeat,
   audio,
@@ -45,6 +52,40 @@ function activeDeck(): DeckID {
   return b * B.settings.volume > a * A.settings.volume ? "B" : "A";
 }
 
+function EntryCue({
+  label,
+  cue,
+  playheadBeat,
+}: {
+  label: string;
+  cue: EntryWindow | null;
+  playheadBeat: number;
+}) {
+  const tenth = cue ? Math.floor(cue.at * 10) : 0;
+  return (
+    <div className="copilot-cue" role="group" aria-label={label}>
+      <b>{label}</b>
+      {cue ? (
+        <>
+          <span>
+            Bar {cue.beat / 4 + 1} · {timeLabel(tenth / 10)}.{tenth % 10} · in{" "}
+            {Math.ceil(cue.beat - playheadBeat)} beats
+          </span>
+          <small>
+            {cue.phrase && "Detected phrase change. "}
+            {Math.abs(cue.levelChangeDb) >= 3
+              ? `Source level ${cue.levelChangeDb < 0 ? "drops" : "rises"} about ${Math.round(Math.abs(cue.levelChangeDb))} dB. `
+              : ""}
+            {cue.quieter && "Quieter than nearby bars."}
+          </small>
+        </>
+      ) : (
+        <small>No clear cue in the next eight bars.</small>
+      )}
+    </div>
+  );
+}
+
 export function Copilot() {
   const s = useStudio();
   const [reference, setReference] = useState<DeckID | "auto">("auto");
@@ -65,14 +106,29 @@ export function Copilot() {
       ? null
       : Math.round(sourceTempo * from.currentRate * 10) / 10;
   const observeClock =
-    !!audio.queuedPatternName ||
-    (from.playing && !!track?.tempoChanges?.length);
+    s.assist !== "Manual" && (!!audio.queuedPatternName || from.playing);
   useEffect(() => {
     if (!observeClock) return;
     const timer = setInterval(() => update((value) => value + 1), 500);
     return () => clearInterval(timer);
   }, [observeClock]);
 
+  const timing =
+    from.playing &&
+    !from.loop &&
+    track?.bpm &&
+    track.firstBeat !== null &&
+    from.wave &&
+    from.buffer
+      ? suggestEntryWindows(
+          track,
+          from.buffer.duration,
+          from.wave.rms,
+          audio.deckPhraseBeats(fromId),
+          from.audiblePositionAt(audio.ctx.currentTime),
+          goal,
+        )
+      : null;
   const playingTrackId = to.playing ? to.track?.id : undefined;
   const choices = useMemo(() => {
     if (!track) return [];
@@ -172,6 +228,31 @@ export function Copilot() {
               {bpm === null ? "" : ` · ${bpm} BPM`}
             </small>
           )}
+          <section className="copilot-section" aria-label="Entry timing">
+            <h3>Entry timing</h3>
+            {timing ? (
+              <>
+                <EntryCue
+                  label="Next track entry"
+                  cue={timing.nextTrack}
+                  playheadBeat={timing.playheadBeat}
+                />
+                <EntryCue
+                  label="Beat layer entry"
+                  cue={timing.beatLayer}
+                  playheadBeat={timing.playheadBeat}
+                />
+              </>
+            ) : (
+              <p>
+                {!from.playing
+                  ? `Play Deck ${fromId} for live timing cues.`
+                  : from.loop
+                    ? "Turn off the deck loop to see upcoming entry cues."
+                    : "Set a BPM and first downbeat to see entry cues."}
+              </p>
+            )}
+          </section>
           <section className="copilot-section" aria-label="Next track">
             <h3>Next track</h3>
             {result ? (

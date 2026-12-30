@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { detectPhraseBoundaries } from "../packages/audio-engine/phrases";
 import { beatAt } from "../packages/audio-engine/grid";
+import { suggestEntryWindows } from "../packages/intelligence/entry-windows";
 import type { Track } from "../packages/music-library/types";
 
 const track = {
@@ -69,4 +70,58 @@ it("returns no markers for steady audio, a single-bar accent, or an unknown beat
       fixture((beat) => (beat < 12 ? 0.1 : 0.3)),
     ),
   ).toEqual([]);
+});
+
+it("uses measured level and phrase evidence to pick an upcoming downbeat on a changing grid", () => {
+  const rms = Float32Array.from({ length: 400 }, (_, bin) =>
+    bin < 62 ? 0.3 : 0.1,
+  );
+  const withPhrase = suggestEntryWindows(track, 40, rms, [12], 2.2, "reset");
+  expect(withPhrase.nextTrack).toMatchObject({
+    beat: 12,
+    at: 6.2,
+    phrase: true,
+  });
+  expect(withPhrase.beatLayer?.levelChangeDb).toBeCloseTo(-9.54, 2);
+  expect(withPhrase.beatLayer?.quieter).toBe(true);
+  const audioOnly = suggestEntryWindows(track, 40, rms, [], 2.2, "reset");
+  expect(audioOnly.nextTrack).toMatchObject({ beat: 12, phrase: false });
+  expect(
+    suggestEntryWindows(track, 40, rms, [12], 6.3, "reset").nextTrack,
+  ).toBeNull();
+
+  const lift = Float32Array.from({ length: 400 }, (_, bin) =>
+    bin < 62 ? 0.1 : 0.3,
+  );
+  const build = suggestEntryWindows(track, 40, lift, [12], 2.2, "build");
+  expect(build.nextTrack?.beat).toBe(12);
+  expect(build.beatLayer).toMatchObject({ beat: 8, quieter: true });
+});
+
+it("keeps timing unknown without a known grid or supporting audio evidence", () => {
+  const flat = new Float32Array(400).fill(0.2);
+  expect(suggestEntryWindows(track, 40, flat, [], 2.2, "hold")).toMatchObject({
+    nextTrack: null,
+    beatLayer: null,
+  });
+  expect(
+    suggestEntryWindows(track, 40, flat, [12], 2.2, "hold").nextTrack,
+  ).toMatchObject({ phrase: true, levelChangeDb: expect.closeTo(0) });
+  expect(
+    suggestEntryWindows(track, 40, new Float32Array(400), [12], 2.2, "hold")
+      .nextTrack,
+  ).toBeNull();
+  expect(
+    suggestEntryWindows(
+      { ...track, firstBeat: null },
+      40,
+      flat,
+      [12],
+      2.2,
+      "hold",
+    ).nextTrack,
+  ).toBeNull();
+  expect(
+    suggestEntryWindows(track, 40, flat, [12, 64], 2.2, "hold").nextTrack?.beat,
+  ).toBe(12);
 });

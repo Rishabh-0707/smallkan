@@ -137,6 +137,19 @@ try {
   );
   await phrasePage.goto(origin);
   await phrasePage.getByText("Workspace ready", { exact: true }).waitFor();
+  const timing = phrasePage.getByRole("region", { name: "Entry timing", exact: true });
+  await timing.getByText("Play Deck A for live timing cues.").waitFor();
+  await phrasePage.getByRole("button", { name: "Play Deck A", exact: true }).click();
+  const nextEntry = timing.getByRole("group", { name: "Next track entry" });
+  await nextEntry.getByText(/Bar 4 · 0:05\.8 · in \d+ beats/).waitFor();
+  await nextEntry.getByText(/Detected phrase change\. Source level rises about 11 dB/).waitFor();
+  await timing.getByRole("group", { name: "Beat layer entry" }).getByText(/Bar \d/).waitFor();
+  const loop = phrasePage.getByRole("button", { name: "Toggle loop Deck A", exact: true });
+  await loop.click();
+  await timing.getByText("Turn off the deck loop to see upcoming entry cues.").waitFor();
+  await loop.click();
+  await phrasePage.getByRole("button", { name: "Pause Deck A", exact: true }).click();
+  console.log("PASS · Copilot entry cues use decoded audio, show phrase and level evidence, and pause during a loop");
   await phrasePage.getByLabel("Seek to estimated phrase Deck A", { exact: true })
     .selectOption({ label: "0:05" });
   await phrasePage.waitForFunction((expected) => {

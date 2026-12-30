@@ -1077,6 +1077,22 @@ td:last-child {
 .copilot-section .recommend-actions {
   margin: 8px 0;
 }
+.copilot-cue {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 5px;
+  background: #222628;
+}
+.copilot-cue > span {
+  color: var(--lime);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.copilot-cue small {
+  line-height: 1.35;
+}
 .candidate {
   margin-top: 13px;
 }

@@ -71,6 +71,8 @@ Open **AI Copilot** in Mix Studio. **Mix from** defaults to the active deck, usi
 
 Use **Load to Deck A/B** to prepare a paused deck, or **Add to queue** to append the pick to your existing queue. Copilot leaves stage loading unavailable while the destination is playing or automatic queue progression is armed.
 
+While the reference deck plays, **Entry timing** checks the next eight bars for next-track and percussion cues. It uses detected phrase markers and sampled RMS from the decoded track to show the source timestamp, beats remaining, and why the spot stands out. Track cues favor structural changes. Beat cues favor quieter space for an overlay. Timing is advisory and needs a known beatgrid. A deck loop suspends the lookahead. The level comparison describes the source audio before mixer controls. Use the cue alongside your own listening.
+
 **Beat suggestion** offers an editable percussion layer based on the reference track’s genre tag and your set direction. **Load beat** prepares it in Beat Lab while the sequencer is stopped. **Queue beat for next bar** switches to it during pattern playback. Both follow Beat Lab’s current master tempo and leave active arrangements, pad recording, and existing queued switches alone. The tempo direction is a pace guide. Use your own read of the room.
 
 ## Controls and persistence

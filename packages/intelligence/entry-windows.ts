@@ -92,7 +92,7 @@ export function suggestEntryWindows(
     }
 
     const beatScore =
-      structure +
+      structure * 0.5 +
       Math.min(4, roomDb / meaningfulChangeDb) +
       (falls ? 1 : 0) -
       wait;

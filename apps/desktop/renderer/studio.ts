@@ -839,7 +839,7 @@ export function applyCopilotBeat(name: string, pattern: Pattern) {
   }
 }
 export function readReviewedBlend(from: DeckID) {
-  const to = from === "A" ? "B" : "A";
+  const to: DeckID = from === "A" ? "B" : "A";
   const reference = audio.channels[from], incoming = audio.channels[to];
   const outTrack = reference.track, inTrack = incoming.track;
   const outBuffer = reference.buffer, inBuffer = incoming.buffer;

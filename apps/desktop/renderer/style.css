@@ -1052,17 +1052,30 @@ td:last-child {
 .copilot-content {
   padding: 16px;
 }
-.copilot-content > .eyebrow {
-  display: flex;
+.copilot-field {
+  display: grid;
   align-items: center;
   gap: 6px;
-  color: #b3a2d0;
-  font-size: 8px;
+  font-size: 11px;
+  margin-bottom: 8px;
 }
-.violet-line {
-  width: 13px;
-  height: 2px;
-  background: var(--purple);
+.copilot-field select,
+.copilot-choice {
+  min-width: 0;
+  width: 100%;
+}
+.copilot-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.copilot-section h3 {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.copilot-section p,
+.copilot-section .recommend-actions {
+  margin: 8px 0;
 }
 .candidate {
   margin-top: 13px;
@@ -1082,7 +1095,8 @@ td:last-child {
 .recommend-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 .recommend-actions > button,
 .guide-card button {

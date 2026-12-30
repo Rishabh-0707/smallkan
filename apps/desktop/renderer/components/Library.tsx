@@ -7,17 +7,12 @@ import {
 } from "../../../../packages/music-library/playlists";
 import { useEffect, useRef, useState } from "react";
 import {
-  BookOpen,
-  ChevronRight,
   FolderOpen,
   Heart,
   ListMusic,
   MoreHorizontal,
   Plus,
   Search,
-  Sparkles,
-  ThumbsDown,
-  ThumbsUp,
 } from "lucide-react";
 import {
   audio,
@@ -28,20 +23,17 @@ import {
   armQueue,
   favorite,
   importFiles,
-  lessons,
   loadDeck,
   notify,
   patch,
-  save,
   state,
   useStudio,
 } from "../studio";
 import { Art } from "./Deck";
-import { rank, transition } from "../../../../packages/intelligence/rules";
+import { transition } from "../../../../packages/intelligence/rules";
 import {
   deckIDs,
   timeLabel,
-  type Track,
 } from "../../../../packages/music-library/types";
 import { localTracks } from "../../../../packages/music-library/library";
 export function ImportButton() {
@@ -647,114 +639,6 @@ export function Library({ full = false }: { full?: boolean }) {
         )}
       </div>
     </section>
-  );
-}
-export function Copilot() {
-  const s = useStudio(),
-    a = audio.channels.A.track;
-  const [ignored, setIgnored] = useState<string[]>([]),
-    [vote, setVote] = useState("");
-  const result = a
-    ? rank(a, s.tracks).find((r) => !ignored.includes(a.id + r.track.id))
-    : undefined;
-  const feedback = (t: Track, like: boolean) => {
-    if (!a) return;
-    save("feedback." + a.id + "." + t.id, { accepted: like, at: Date.now() });
-    setVote(like ? t.id : "");
-    if (!like) setIgnored([...ignored, a.id + t.id]);
-    notify("Feedback saved locally");
-  };
-  return (
-    <aside className="panel copilot">
-      <div className="section-head">
-        <h2>
-          <Sparkles className="purple" />
-          AI Copilot
-        </h2>
-        <span className="local-tag">
-          <i />
-          Local
-        </span>
-      </div>
-      {s.assist === "Manual" ? (
-        <div className="copilot-content">
-          <p>
-            Manual control is on. Choose Learning or Assisted in settings to see
-            suggestions.
-          </p>
-        </div>
-      ) : (
-        <div className="copilot-content">
-          <span className="eyebrow">
-            <span className="violet-line" />
-            Next track
-          </span>
-          {result ? (
-            <>
-              <div className="candidate">
-                <Art src={result.track.art} size={39} />
-                <div>
-                  <b>{result.track.title}</b>
-                  <small>
-                    {result.track.genre} · {result.track.bpm ?? "—"} BPM
-                  </small>
-                </div>
-              </div>
-              <p>
-                {result.reasons.join(". ")}.{" "}
-                {result.track.bpm && a?.bpm
-                  ? "A short tempo adjustment keeps the pulse consistent."
-                  : ""}
-              </p>
-              <div className="recommend-actions">
-                <button onClick={() => loadDeck("B", result.track)}>
-                  Load to B <ChevronRight size={13} />
-                </button>
-                <span>
-                  <button
-                    title="Helpful suggestion"
-                    className={
-                      "icon plain " + (vote === result.track.id ? "liked" : "")
-                    }
-                    onClick={() => feedback(result.track, true)}
-                  >
-                    <ThumbsUp size={13} />
-                  </button>
-                  <button
-                    title="Skip this suggestion"
-                    className="icon plain"
-                    onClick={() => feedback(result.track, false)}
-                  >
-                    <ThumbsDown size={13} />
-                  </button>
-                </span>
-              </div>
-            </>
-          ) : (
-            <p>
-              Load two tracks with BPM or key information for a local
-              recommendation.
-            </p>
-          )}
-          <div className="guide-card">
-            <BookOpen size={17} />
-            <strong>
-              {s.learning ? "Current exercise" : "Your first mix"}
-            </strong>
-            <p>
-              {s.learning
-                ? lessons[s.lesson]?.[1]
-                : "Learn the decks, match a beat, and blend two tracks."}
-            </p>
-            <button onClick={() => patch({ view: "DJ Academy" })}>
-              {s.learning ? "View lesson" : "Open DJ Academy"}{" "}
-              <ChevronRight size={13} />
-            </button>
-          </div>
-          <small className="rule-note">Powered by local mixing rules</small>
-        </div>
-      )}
-    </aside>
   );
 }
 export function Plan() {

@@ -84,6 +84,32 @@ try {
   console.log(
     "PASS · IndexedDB version-one upgrade preserves original audio blobs",
   );
+  const copilotPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await copilotPage.goto(origin);
+  await copilotPage.getByText("Workspace ready", { exact: true }).waitFor();
+  const copilot = copilotPage.getByRole("complementary", { name: "AI Copilot" });
+  await copilotPage.getByRole("button", { name: "Play Deck B", exact: true }).click();
+  await copilot.getByRole("combobox", { name: "Mix from" }).getByRole("option", { name: "Auto · Deck B" }).waitFor({ state: "attached" });
+  await copilot.getByRole("combobox", { name: "Set direction" }).selectOption("build");
+  await copilot.getByRole("button", { name: "Add to queue", exact: true }).click();
+  await copilot.getByRole("button", { name: "Queued", exact: true }).waitFor();
+  await copilot.getByRole("button", { name: "Load to Deck A", exact: true }).click();
+  await copilot.getByRole("button", { name: "Ready on Deck A", exact: true }).waitFor();
+  await copilotPage.getByRole("button", { name: "Pause Deck B", exact: true }).waitFor();
+  await copilot.getByRole("combobox", { name: "Set direction" }).selectOption("reset");
+  await copilot.getByRole("button", { name: "Load beat", exact: true }).click();
+  await copilot.getByRole("button", { name: "Open Beat Lab" }).click();
+  await copilotPage.getByRole("button", { name: "Clap step 5", pressed: false, exact: true }).waitFor();
+  await copilotPage.getByRole("button", { name: "Play pattern", exact: true }).click();
+  await copilotPage.getByTitle("Mix Studio", { exact: true }).click();
+  await copilot.getByRole("combobox", { name: "Set direction" }).selectOption("build");
+  await copilot.getByRole("button", { name: "Queue beat for next bar" }).click();
+  await copilotPage.getByRole("status").getByText(/percussion queued for the next bar/).waitFor();
+  await copilot.getByRole("button", { name: "Open Beat Lab" }).click();
+  await copilotPage.getByRole("button", { name: "Clap step 5", pressed: true, exact: true }).waitFor();
+  await copilotPage.getByRole("button", { name: "Stop pattern", exact: true }).waitFor();
+  await copilotPage.close();
+  console.log("PASS · Copilot follows Deck B, queues and stages a track, and switches a suggested beat on the next bar");
   const phrasePage = await browser.newPage();
   const phraseTime = 12 * 60 / 124;
   const sampleRate = 8000;

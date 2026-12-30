@@ -39,7 +39,8 @@ import {
   type Level,
 } from "./studio";
 import { Deck, Mixer } from "./components/Deck";
-import { Library, Copilot } from "./components/Library";
+import { Library } from "./components/Library";
+import { Copilot } from "./components/Copilot";
 import { BeatLab } from "./components/BeatLab";
 import { MidiPads } from "./components/MidiPads";
 import { Academy, FX, Modal, useKeyboard } from "./components/Tools";

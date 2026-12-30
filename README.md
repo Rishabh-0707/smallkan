@@ -65,6 +65,14 @@ The [Browser demo workflow](.github/workflows/pages.yml) deploys the production 
 
 Use Import tracks or drop a file on the library. Loading a track is separate from starting playback. A and B buttons or a drag from a library row assign the track to a deck. For authorized local imports, the desktop saves a private content-addressed copy. Edit metadata with the row menu. The source file stays intact. Score metadata, imported estimates and manual corrections carry separate provenance.
 
+## Pick the next track and beat
+
+Open **AI Copilot** in Mix Studio. **Mix from** defaults to the active deck, using the crossfader and channel levels when both decks play. Choose **Hold the groove**, **Build momentum**, or **Give the room space** to rank up to three library tracks. The shortlist uses the playing tempo, key fit, and recent starts. Each pick shows the estimated speed adjustment or marks the tempo or key as unknown.
+
+Use **Load to Deck A/B** to prepare a paused deck, or **Add to queue** to append the pick to your existing queue. Copilot leaves stage loading unavailable while the destination is playing or automatic queue progression is armed.
+
+**Beat suggestion** offers an editable percussion layer based on the reference track’s genre tag and your set direction. **Load beat** prepares it in Beat Lab while the sequencer is stopped. **Queue beat for next bar** switches to it during pattern playback. Both follow Beat Lab’s current master tempo and leave active arrangements, pad recording, and existing queued switches alone. The tempo direction is a pace guide. Use your own read of the room.
+
 ## Controls and persistence
 
 | Control | Action |

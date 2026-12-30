@@ -400,6 +400,16 @@ export async function loadDeck(
     return false;
   }
 }
+export function canStageCopilotTrack(id: DeckID) {
+  const s = state();
+  return s.assist !== "Manual" && !s.autoQueue && !s.queueLoading &&
+    !s.transitioning && !audio.channels[id].playing;
+}
+export async function stageCopilotTrack(id: DeckID, track: Track) {
+  if (!canStageCopilotTrack(id)) return;
+  if (await loadDeck(id, track, true, () => canStageCopilotTrack(id)))
+    notify(`Deck ${id} ready · ${track.title}`);
+}
 export async function boot() {
   void restorePadSamples();
   try {
@@ -793,6 +803,26 @@ export function preset(genre: string, seed?: number) {
     swing: audio.pattern.swing ?? 0,
   });
   refresh();
+}
+export function canApplyCopilotBeat() {
+  return state().assist !== "Manual" && !audio.padRecording &&
+    audio.arrangementPosition === null && !audio.queuedPatternName;
+}
+export function applyCopilotBeat(name: string, pattern: Pattern) {
+  if (!canApplyCopilotBeat()) return;
+  const next = {
+    ...pattern,
+    steps: patternSteps(audio.pattern),
+    swing: audio.pattern.swing ?? 0,
+  };
+  try {
+    if (audio.sequence) audio.queuePattern(name, next);
+    else audio.replacePattern(next);
+    refresh();
+    notify(audio.sequence ? `${name} queued for the next bar` : `${name} loaded in Beat Lab`);
+  } catch (error) {
+    notify(message(error));
+  }
 }
 export async function applyTransition() {
   armQueue(null);

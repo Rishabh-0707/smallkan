@@ -10,6 +10,7 @@ import {
   voices,
 } from "../packages/beat-engine/pattern";
 import { rank, transition, harmonic } from "../packages/intelligence/rules";
+import { recommendBeat, recommendTracks } from "../packages/intelligence/live-guide";
 import type { Track } from "../packages/music-library/types";
 const track: Track = {
   id: "a",
@@ -47,6 +48,34 @@ describe("transport", () => {
   });
 });
 describe("musical rules", () => {
+  it("ranks by the live tempo, selected direction, recent plays and supported rate range", () => {
+    const same = { ...track, id: "same", bpm: 100 };
+    const faster = { ...track, id: "faster", bpm: 106 };
+    const slower = { ...track, id: "slower", bpm: 94 };
+    const nearby = { ...track, id: "nearby", bpm: 102 };
+    const outOfRange = { ...track, id: "far", bpm: 145 };
+    const unknown = { ...track, id: "unknown", bpm: null, key: "C unknown" };
+    const library = [track, same, faster, slower, outOfRange, unknown];
+    expect(recommendTracks(track, 100, library, "hold", new Set())[0].track).toBe(same);
+    expect(recommendTracks(track, 100, library, "build", new Set())[0].track).toBe(faster);
+    expect(recommendTracks(track, 100, library, "reset", new Set())[0].track).toBe(slower);
+    expect(recommendTracks(track, 100, library, "hold", new Set(["same"])).at(-1))
+      .toMatchObject({ track: outOfRange, inRange: false });
+    const fresh = recommendTracks(track, 100, [...library, nearby], "hold", new Set(["same"]));
+    expect(fresh[0].track).toBe(nearby);
+    expect(fresh.some(({ track }) => track.id === unknown.id)).toBe(false);
+  });
+  it("suggests distinct editable percussion layers from the track genre", () => {
+    const hold = recommendBeat("Deep house", "hold").pattern;
+    const build = recommendBeat("Deep house", "build").pattern;
+    const reset = recommendBeat("Deep house", "reset").pattern;
+    expect(hold.genre).toBe("House");
+    expect(hold.rows[0].some(Boolean)).toBe(false);
+    expect(hold.rows[3][4]).toBe(false);
+    expect(build.rows[3][4]).toBe(true);
+    expect(reset.rows[2].slice(0, 16).filter(Boolean)).toHaveLength(2);
+    expect(recommendBeat("UK GARAGE", "hold").pattern.genre).toBe("UK garage");
+  });
   it("ranks candidates and explains available dimensions", () => {
     const near = { ...track, id: "b", bpm: 122, key: "C major" },
       far = { ...track, id: "c", bpm: 170, key: null };

@@ -21,7 +21,8 @@ const notes: Record<string, number> = {
 export function harmonic(a: string, b: string) {
   const [na, ma] = a.split(" "),
     [nb, mb] = b.split(" ");
-  if (!(na in notes) || !(nb in notes)) return null;
+  if (!Object.hasOwn(notes, na) || !Object.hasOwn(notes, nb) ||
+      !["major", "minor"].includes(ma) || !["major", "minor"].includes(mb)) return null;
   const delta =
     (notes[na] +
       (ma === "minor" ? 3 : 0) -

@@ -97,9 +97,48 @@ The desktop saves imported audio and analysis, loaded track IDs, hot cues, favor
 | Automated testing | Vitest, Playwright with Chromium and Electron, pytest | Covers JavaScript and TypeScript units, browser and desktop workflows, audio reliability, and Python DSP. |
 | Packaging and deployment | electron-builder, GitHub Actions, GitHub Releases, GitHub Pages | electron-builder produces macOS DMGs, Windows NSIS installers and Linux AppImages. Actions runs CI and the playback soak, builds release artifacts and deploys the static browser demo. |
 
-In the desktop app, React controls send typed commands to the shared audio engine. Library operations cross Electron's preload bridge to SQLite and the filesystem. The optional Python process returns analysis results to that library. On GitHub Pages, the same renderer and audio engine run in the browser with IndexedDB and the tempo worker. Spring Boot and cloud backends are roadmap proposals. [System design](docs/SYSTEM_DESIGN.md)
+Spring Boot and cloud backends are roadmap proposals. [System design](docs/SYSTEM_DESIGN.md)
 
 Dependency versions are recorded in [package.json](package.json), [package-lock.json](package-lock.json), and the [Python requirements](services/music-analysis/requirements.txt).
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph shared["Shared renderer"]
+        ui["React UI and Zustand state"]
+        engine["Web Audio engine and AudioWorklets"]
+        output["Decks and Beat Lab → system audio"]
+        library["Library and analysis adapter"]
+        ui -->|"Typed playback commands"| engine
+        engine --> output
+        ui <-->|"Tracks and metadata"| library
+        library -->|"Track audio"| engine
+    end
+
+    subgraph desktop["Electron desktop"]
+        bridge["Sandboxed preload bridge"]
+        main["Electron main process · Node.js"]
+        sqlite["SQLite / FTS5 · track metadata"]
+        files["Local audio files"]
+        python["Optional Python process · NumPy and SciPy"]
+        bridge <-->|"Validated IPC"| main
+        main <--> sqlite
+        main <--> files
+        main <-->|"PCM excerpt and tempo/key estimates"| python
+    end
+
+    subgraph web["Browser demo on GitHub Pages"]
+        idb["IndexedDB · metadata and imported audio"]
+        worker["TypeScript Web Worker · tempo estimate"]
+    end
+
+    library <-->|"Desktop library requests"| bridge
+    library <-->|"Browser reads and writes"| idb
+    library <-->|"PCM excerpt and tempo estimate"| worker
+```
+
+GitHub Pages serves the browser build. The demo stores imports and analyzes tempo in the browser. Both versions play audio through the shared Web Audio engine, with track analysis running separately from playback.
 
 ## Repository
 

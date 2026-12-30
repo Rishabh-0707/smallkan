@@ -2,14 +2,23 @@
 
 **Learn. Mix. Create. Perform.**
 
-An offline-first desktop DJ workstation for a first two-song mix. It opens with two original practice tracks loaded. Use the same mixer, sequencer and local library in Basic, Intermediate or Advanced mode.
+Smallkan is an offline-first DJ and live production workstation. Mix on two decks, build multitrack arrangements in Beat Lab, and launch your own WAV chops, loops and scenes from a MIDI controller. Two original practice tracks are loaded on first launch.
 
-## Install and launch
+## Download Smallkan
 
-Use Node.js 22.13 or a newer supported even-numbered release, npm, and a desktop audio output. Development was performed on Apple Silicon with Node 26.10. The first installation downloads npm packages and the Electron runtime. The desktop application subsequently runs locally.
+The [v0.1.0 public preview](https://github.com/Rishabh-0707/smallkan/releases/tag/v0.1.0) runs locally. Pick the installer for your system.
+
+- [macOS Apple Silicon DMG](https://github.com/Rishabh-0707/smallkan/releases/download/v0.1.0/smallkan-0.1.0-mac-arm64.dmg). Ad hoc signed and unnotarized.
+- [Windows x64 installer](https://github.com/Rishabh-0707/smallkan/releases/download/v0.1.0/smallkan-0.1.0-win-x64.exe). Unsigned.
+- [Linux x64 AppImage](https://github.com/Rishabh-0707/smallkan/releases/download/v0.1.0/smallkan-0.1.0-linux-x86_64.AppImage). Mark the file executable before launching.
+
+## Run from source
+
+Use Node.js 22.13 or a newer supported even-numbered release, npm, and a desktop audio output. The first setup downloads npm packages and the Electron runtime.
 
 ```sh
-cd "$HOME/Documents/smallKAN_draft1"
+git clone https://github.com/Rishabh-0707/smallkan.git
+cd smallkan
 npm ci
 npm exec -- install-electron --no
 npm run build
@@ -29,15 +38,19 @@ python -m pip install -r services/music-analysis/requirements.txt
 npm run desktop
 ```
 
-On Windows, activate the environment with `.venv\Scripts\Activate.ps1` and set `$env:SMALLKAN_PYTHON = (Get-Command python).Source`. The main process accepts SMALLKAN_PYTHON as an explicit executable path. Windows and Linux desktop behavior requires verification.
+On Windows, activate the environment with `.venv\Scripts\Activate.ps1` and set `$env:SMALLKAN_PYTHON = (Get-Command python).Source`. The main process accepts `SMALLKAN_PYTHON` as an explicit executable path.
 
-### Browser development
+## Browser preview
+
+Run the preview from the repository root after `npm ci`.
 
 ```sh
 npm run dev
 ```
 
-Open the loopback URL printed by Vite. The browser preview stores imported files in IndexedDB and uses a lighter tempo-only background estimator. Browser and desktop profiles have independent libraries.
+Open the local URL printed by Vite to try the practice tracks, mixer and Beat Lab. The browser stores imports in IndexedDB and uses a tempo-only estimator. MIDI requires browser support and permission. Native MIDI, the SQLite library, and Python track analysis are available in the desktop app.
+
+For static hosting, run `npm run build` and serve the generated `dist/` directory over HTTPS. GitHub Pages is a hosting option. The project currently publishes desktop installers on GitHub and the browser preview is available locally.
 
 ## Make a first mix
 
@@ -106,14 +119,15 @@ GitHub Actions runs the production build, lint, Vitest, Python DSP tests, and Pl
 
 Run **Desktop release** manually in GitHub Actions to build installer artifacts without creating a release. A pushed version tag matching `package.json` (for example, `v0.1.0`) reruns the checks, builds a DMG for Apple Silicon, an NSIS installer for Windows x64 and an AppImage for Linux x64, then attaches them to a draft GitHub release. To package for the current host locally, run `npm run package`. Output goes to `installers/`.
 
-These are preview builds. macOS uses ad hoc signing and the installer is not notarized. Windows installers are unsigned. Python and its dependencies are optional and installed separately for track analysis. Playback and mixing work with the bundled practice tracks without Python.
+The v0.1.0 release workflow passed packaged startup and playback smoke tests on all three targets. The 35-minute playback test passed with 175 MIDI loop launches, 175 one-shots, 350 scene switches, 44 gapless handoffs, 86 crossfades and zero silent deck render blocks. It used simulated MIDI and Chromium’s silent audio sink. [Desktop release workflow](https://github.com/Rishabh-0707/smallkan/actions/runs/52812753934) · [Live-set test and diagnostics](https://github.com/Rishabh-0707/smallkan/actions/runs/52806302802)
 
 ## Scope and next milestone
 
-The draft uses whole-track decoding, projected constant-tempo grids and playback-rate pitch changes. Limit imports to 100 MiB and twenty minutes per track. Filename and embedded tag fallback apply when metadata is incomplete. Inference on a short excerpt can miss a later tempo or key change. Automatic suggestions use deterministic local rules. The recording remains in memory until export. Long recording sessions, large-library performance, headphone cue routing, hardware latency, signed packaging and cross-platform distribution require further work.
+Smallkan decodes whole tracks and supports editable tempo maps. Limit imports to 100 MiB and twenty minutes per track. Analysis uses excerpts and can miss later tempo or key changes. The copilot ranks local tracks using deterministic rules. Master recordings remain in memory until export.
 
-The next milestone is sustained-playback profiling on real hardware, dynamic beatgrids and device-level dropout diagnostics. The native engine, key lock, four decks, real stem separation, mobile/MIDI, personalized models, cloud collaboration, streaming permissions and the remaining professional modules are tracked in the full matrix.
+Remaining work includes a full live-set rehearsal with a physical MIDI controller, signed installers, multiple sample banks, stem separation, independent headphone cue routing and four decks. See the roadmap for the wider scope.
 
+- [Roadmap](docs/ROADMAP.md)
 - [Master product requirements](docs/PRODUCT_REQUIREMENTS.md)
 - [Feature matrix](docs/FEATURE_MATRIX.md)
 - [System design](docs/SYSTEM_DESIGN.md)

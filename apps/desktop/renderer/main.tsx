@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Download,
   Drum,
   GalleryVerticalEnd,
   Headphones,
@@ -154,6 +155,19 @@ function Studio() {
             <span>BPM</span>
           </label>
           <div className="header-right">
+            {!window.localMusic && (
+              <a
+                className="download-desktop"
+                href="https://github.com/Rishabh-0707/smallkan/releases/tag/v0.1.0"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Download Desktop App"
+                title="Download Desktop App"
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>Download Desktop App</span>
+              </a>
+            )}
             <div className="level-select">
               <span className="signal-bars">▂▄▆</span>
               <select

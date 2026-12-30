@@ -81,6 +81,26 @@ Shortcuts ignore editable fields and held-key repeats. Basic mode shows transpor
 
 The desktop saves imported audio and analysis, loaded track IDs, hot cues, favorites, master settings, mode, keyboard mappings, lesson progress and explicitly saved beat patterns. Reopening starts paused. Positions, FX tails, channel settings and active recordings are session-only.
 
+## Tech stack
+
+| Area | Technologies | How Smallkan uses them |
+|---|---|---|
+| Interface and state | React, React DOM, strict TypeScript, HTML, CSS, Zustand, Lucide React | The browser and desktop share the same workstation UI. Zustand coordinates views and session state, and Lucide provides the interface icons. |
+| Desktop runtime | Electron, Chromium, Node.js, JavaScript (CommonJS), Electron IPC | The Node.js main process manages local files, the library and native MIDI. A sandboxed renderer uses a narrow preload bridge for desktop operations. |
+| Audio and sequencing | Web Audio API, AudioWorklet, SoundTouchJS (`@soundtouchjs/worklet-base`), MediaRecorder | One audio graph runs the decks, mixer, effects, metering and Beat Lab clock. An AudioWorklet preserves pitch for key lock, and MediaRecorder captures the master mix. |
+| MIDI | `@julusian/midi`, Web MIDI API, Standard MIDI Files | Electron opens native MIDI inputs through the Node.js binding. Supported browsers use Web MIDI. Beat Lab reads and writes standard MIDI files for DAW exchange. |
+| Library and storage | SQLite via `node:sqlite`, FTS5, local filesystem, IndexedDB, localStorage | The desktop stores searchable metadata in SQLite and private copies of imported media on disk. The browser uses IndexedDB for its library. Both use localStorage for selected preferences. |
+| Media import | `music-metadata`, Web Audio decoding, SHA-256 content hashes | Import reads embedded tags, decodes supported audio and detects duplicate files by content. |
+| Track analysis | Python 3.13, NumPy, SciPy, TypeScript Web Worker | Electron can start a local Python process to estimate tempo, key and tempo changes. The browser estimates tempo in a Web Worker. Both run analysis separately from playback. |
+| Copilot and transition planning | TypeScript, local rule-based scoring | Ranks tracks with available tempo and key data and proposes bounded transitions for the user to approve. |
+| Build and code quality | npm, Vite, TypeScript compiler, ESLint, typescript-eslint, Prettier | Vite serves the local preview and builds the shared renderer. TypeScript checks types, ESLint checks code, and Prettier handles formatting. |
+| Automated testing | Vitest, Playwright with Chromium and Electron, pytest | Covers JavaScript and TypeScript units, browser and desktop workflows, audio reliability, and Python DSP. |
+| Packaging and deployment | electron-builder, GitHub Actions, GitHub Releases, GitHub Pages | electron-builder produces macOS DMGs, Windows NSIS installers and Linux AppImages. Actions runs CI and the playback soak, builds release artifacts and deploys the static browser demo. |
+
+In the desktop app, React controls send typed commands to the shared audio engine. Library operations cross Electron's preload bridge to SQLite and the filesystem. The optional Python process returns analysis results to that library. On GitHub Pages, the same renderer and audio engine run in the browser with IndexedDB and the tempo worker. Spring Boot and cloud backends are roadmap proposals. [System design](docs/SYSTEM_DESIGN.md)
+
+Dependency versions are recorded in [package.json](package.json), [package-lock.json](package-lock.json), and the [Python requirements](services/music-analysis/requirements.txt).
+
 ## Repository
 
 | Location | Contents |

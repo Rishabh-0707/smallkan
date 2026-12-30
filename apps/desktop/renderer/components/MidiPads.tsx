@@ -17,6 +17,7 @@ import {
   type MidiPerformanceTarget,
 } from "../../../../packages/beat-engine/midi-mapping";
 import { voices } from "../../../../packages/beat-engine/pattern";
+import { dispatchMidiPerformance } from "../../../../packages/beat-engine/midi-performance";
 import {
   estimateMidiOffset,
   midiCalibrationTap,
@@ -327,17 +328,11 @@ export function MidiPads() {
         return;
       }
       if (type === "cc") return;
-      const performance = profile.performanceBindings?.find(({ binding }) => sameMidiBinding(binding, input));
-      if (performance) {
-        const separator = performance.target.indexOf(":");
-        const kind = performance.target.slice(0, separator);
-        const target = performance.target.slice(separator + 1);
-        if (kind === "clip-launch") void launchPerformanceClip(Number(target));
-        else if (kind === "clip-shot") void launchPerformanceClip(Number(target), 0);
-        else if (kind === "clip-stop") audio.stopLiveClip(Number(target));
-        else launchPerformanceScene(target);
-        return;
-      }
+      if (dispatchMidiPerformance(data, profile.performanceBindings, {
+        launchClip: (voice, oneShot) => void launchPerformanceClip(voice, oneShot ? 0 : undefined),
+        stopClip: (voice) => audio.stopLiveClip(voice),
+        launchScene: launchPerformanceScene,
+      })) return;
       const pad = midiPadFor(profile.bindings, input);
       if (pad >= 0)
         void command({

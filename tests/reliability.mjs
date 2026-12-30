@@ -11,6 +11,8 @@ const events = [];
 let server;
 const liveSet = process.env.SMALLKAN_LIVE_SET === "1";
 const withKeyLock = process.env.SMALLKAN_LIVE_SET_KEY_LOCK === "1";
+const withMidi = process.env.SMALLKAN_LIVE_SET_MIDI === "1";
+if (withMidi && !withKeyLock) throw Error("Live MIDI qualification requires live-set key lock");
 if (withKeyLock && !liveSet)
   throw Error("Live-set key lock requires live-set mode");
 const silentSink = liveSet && process.env.SMALLKAN_SILENT_SINK === "1";
@@ -712,7 +714,7 @@ try {
       throw error;
     }
   };
-  const exerciseSet = async ({ soakSeconds, withKeyLock }) => {
+  const exerciseSet = async ({ soakSeconds, withKeyLock, withMidi }) => {
     const { exerciseLiveSet } = await import("/engine.js");
     const engine = window.probeEngine;
     return exerciseLiveSet(
@@ -720,10 +722,11 @@ try {
       soakSeconds,
       window.reportReliability,
       withKeyLock,
+      withMidi,
     );
   };
   const result = liveSet
-    ? await page.evaluate(exerciseSet, { soakSeconds, withKeyLock })
+    ? await page.evaluate(exerciseSet, { soakSeconds, withKeyLock, withMidi })
     : await page.evaluate(exerciseBaseline, soakSeconds);
   assert(result.checks >= soakSeconds * 2);
   assert(result.signalChecks >= result.checks * 0.9);
@@ -765,6 +768,7 @@ try {
       console.log(
         `PASS · ${result.phraseAlignedGapless} phrase-aligned gapless handoffs and ${result.phraseAlignedCrossfades} phrase-aligned crossfades with following and key lock, ${result.mappedRateChanges} verified rate changes, ${result.silentDeckBlocks}/${result.deckBlocks} silent deck render blocks, ${result.keyLockPasses} changed-rate pitch checks, ${result.keyLockBlocks} worklet blocks (${result.keyLockShortBlocks} short), and ${result.lockedBeatLabProbes} Beat Lab probes during key lock`,
       );
+    if (withMidi) console.log(`PASS · MIDI live clips and scene switches ${JSON.stringify(result.midi)}`);
   } else
     console.log(
       `PASS · natural-end queue progression, cancellation guards, transport cycles, loop wrapping, concurrent loads, decode preservation, ${result.elapsed.toFixed(1)}s dual-deck/sequence soak, ${result.signalChecks}/${result.checks} nonzero output checks, ${result.diagnostics.lateSteps} late steps, ${result.diagnostics.clockStalls} clock stalls, ${result.diagnostics.followDeadlines} follower deadline misses, rendered pulse timing, key-lock processing ${JSON.stringify({ shortBlocks: result.keyShortBlocks, blocks: result.keyBlocks })}, and disposal`,

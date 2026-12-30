@@ -2555,7 +2555,7 @@ Live pad overdub records enabled notes on the nearest swung sixteenth of the act
 
 ## Verification increment · repeated live-set transitions
 
-The live-set reliability mode repeatedly exercises preloaded gapless handoffs and timed crossfades throughout a 35-minute direct-deck interval. Continuous following avoids rebuilding fresh native automation plans. The explicit Resume audio action can cycle a frozen running context while preserving the loaded decks. Product scope includes repeated and hardware qualification beyond this automated fixture.
+The live-set reliability mode repeatedly exercises preloaded gapless handoffs and timed crossfades throughout a 35-minute direct-deck interval. Simulated MIDI Note On input also exercises quantized loop launch, one-shot launch, loop stop, and named scene switching, with a rendered pitch check on the key-locked loop. Continuous following avoids rebuilding fresh native automation plans. The explicit Resume audio action can cycle a frozen running context while preserving the loaded decks. Product scope includes repeated and hardware qualification beyond this automated fixture.
 
 Weekly and manually dispatched CI runs qualify 35 audio-clock minutes in Chromium with Beat Lab running throughout. The fixture verifies changed-rate pitch and keeps master tempo following and key lock active through gapless and crossfaded transitions on changing tempo maps. It verifies beat and phrase phase at both types of handoff, measures rendered beat and phrase markers from both decks during fades and checks the deck mix for silent render blocks while monitoring Beat Lab independently. Physical output remains covered by device tests.
 

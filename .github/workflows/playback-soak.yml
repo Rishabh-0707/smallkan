@@ -28,6 +28,7 @@ jobs:
         env:
           SMALLKAN_LIVE_SET: '1'
           SMALLKAN_LIVE_SET_KEY_LOCK: '1'
+          SMALLKAN_LIVE_SET_MIDI: '1'
           SMALLKAN_SILENT_SINK: '1'
           SMALLKAN_SOAK_SECONDS: '2100'
       - name: Save playback report

@@ -4,12 +4,14 @@ import { beatAt, tempoAt, timeAtBeat } from "../packages/audio-engine/grid";
 import type { DeckID, Track } from "../packages/music-library/types";
 import { PreloadedQueue } from "../packages/music-library/preloaded-queue";
 import type { QueueItem } from "../packages/music-library/preparation-types";
+import { prepareLiveMidi } from "./live-set-midi";
 
 export async function exerciseLiveSet(
   engine: WebAudioEngine,
   seconds: number,
   report: (value: object) => Promise<void>,
   withKeyLock: boolean,
+  withMidi: boolean,
 ) {
   const ctx = engine.ctx as AudioContext & {
     readonly sinkId?: string | { readonly type: "none" };
@@ -88,6 +90,7 @@ export async function exerciseLiveSet(
     | undefined;
   let checks = 0;
   let signalChecks = 0;
+  let midi: ReturnType<typeof prepareLiveMidi> | undefined;
   const layered = {
     twoSecondFades: 0,
     fourSecondFades: 0,
@@ -125,6 +128,7 @@ export async function exerciseLiveSet(
     sink: typeof ctx.sinkId === "object" ? ctx.sinkId.type : "system",
     outputTimestamp: ctx.getOutputTimestamp(),
     failedProbe,
+    midi: midi?.counters,
   });
   const masterBpm = 120;
   const verifiedRates = { A: new Set<number>(), B: new Set<number>() };
@@ -338,14 +342,14 @@ export async function exerciseLiveSet(
     const drumSamples = new Float32Array(drums.fftSize);
     const invert = ctx.createGain();
     if (withKeyLock) {
-      // Cancel the deck sum before measuring the bus. Beat Lab is the only
-      // other contributor in this mode.
+      // Cancel the deck sum and any live clips to isolate Beat Lab.
       invert.gain.value = -1;
       for (const channel of Object.values(engine.channels))
         channel.cross.connect(invert);
       invert.connect(drums);
       engine.bus.connect(drums);
     }
+    if (withMidi) midi = prepareLiveMidi(engine, invert);
     queue.arm("A", 0);
     started = previous = ctx.currentTime;
     previousWall = performance.now();
@@ -445,6 +449,7 @@ export async function exerciseLiveSet(
         }
       }
       await queue.tick();
+      await midi?.tick(clock - started);
       if (!pending && !engine.channels[expectedDeck(ordinal)].playing)
         throw Error("Live set lost its active deck");
       meter.getFloatTimeDomainData(samples);
@@ -465,6 +470,7 @@ export async function exerciseLiveSet(
       probe.port.close();
     }
     if (transitionError) throw Error(transitionError);
+    midi?.verify(seconds);
     if (
       !completed.gapless ||
       !completed.crossfades ||

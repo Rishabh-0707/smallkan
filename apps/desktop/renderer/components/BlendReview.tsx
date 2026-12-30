@@ -19,7 +19,6 @@ export function BlendReview() {
   const from = useStudio((s) => s.blendFrom);
   const [draft, setDraft] = useState(() => readReviewedBlend(from));
   const [previewing, setPreviewing] = useState(false);
-  const [approving, setApproving] = useState(false);
   const [, tick] = useState(0);
   const preview = useRef<{ stop?: () => void } | null>(null);
   const cancelPreview = () => {
@@ -89,12 +88,10 @@ export function BlendReview() {
   const { plan } = draft;
   const problem = reviewedBlendProblem(draft);
   const level = Math.round(plan.levelDifferenceDb);
-  const approve = async () => {
+  const approve = () => {
     cancelPreview();
     setPreviewing(false);
-    setApproving(true);
-    await approveReviewedBlend(draft);
-    setApproving(false);
+    approveReviewedBlend(draft);
   };
   return (
     <>
@@ -142,16 +139,16 @@ export function BlendReview() {
       </p>
       {problem && <p className="hint">{problem}</p>}
       <div className="row blend-actions">
-        <button disabled={approving} onClick={() => void previewBlend()}>
+        <button onClick={() => void previewBlend()}>
           {previewing ? "Stop preview" : "Preview blend"}
         </button>
-        <button disabled={approving} onClick={refreshPlan}>
+        <button onClick={refreshPlan}>
           Refresh blend plan
         </button>
         <button
           className="primary"
-          disabled={!!problem || approving}
-          onClick={() => void approve()}
+          disabled={!!problem}
+          onClick={approve}
         >
           Approve and schedule blend
         </button>

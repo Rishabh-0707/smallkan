@@ -866,15 +866,15 @@ export function reviewedBlendProblem(draft: ReviewedBlend) {
     return "Approval needs assistance enabled and automatic progression off.";
   if (!out.playing || incoming.playing || out.loop || incoming.loop)
     return `Play Deck ${draft.from}, keep Deck ${draft.to} paused, and turn off deck loops to approve.`;
+  if (audio.ctx.state !== "running") return "Resume audio before approving the blend.";
   const lead = (draft.plan.outAt - out.audiblePositionAt(audio.ctx.currentTime)) / out.currentRate;
   if (lead < 0.15 + (incoming.keyLock ? incoming.keyLockDelay : 0))
     return "The entry point is too close or has passed. Refresh the blend plan.";
   return null;
 }
 
-export async function approveReviewedBlend(draft: ReviewedBlend) {
+export function approveReviewedBlend(draft: ReviewedBlend) {
   try {
-    await audio.resumeAudio();
     if (state().dialog !== "blend") return;
     const problem = reviewedBlendProblem(draft);
     if (problem) throw Error(problem);

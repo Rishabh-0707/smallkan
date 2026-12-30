@@ -110,6 +110,61 @@ try {
   await copilotPage.getByRole("button", { name: "Stop pattern", exact: true }).waitFor();
   await copilotPage.close();
   console.log("PASS · Copilot follows Deck B, queues and stages a track, and switches a suggested beat on the next bar");
+  const reviewPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await reviewPage.addInitScript(() => {
+    window.blendSources = [];
+    const create = AudioContext.prototype.createBufferSource;
+    AudioContext.prototype.createBufferSource = function () {
+      const source = create.call(this);
+      const start = source.start;
+      source.start = function (when, offset, ...args) {
+        window.blendSources.push({ when, offset });
+        return start.call(this, when, offset, ...args);
+      };
+      return source;
+    };
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (destination, ...args) {
+      const result = connect.call(this, destination, ...args);
+      if (this instanceof GainNode && destination === this.context.destination) {
+        const analyser = this.context.createAnalyser();
+        connect.call(this, analyser);
+        window.blendPreviewPeak = () => {
+          const samples = new Float32Array(analyser.fftSize);
+          analyser.getFloatTimeDomainData(samples);
+          return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+        };
+      }
+      return result;
+    };
+  });
+  await reviewPage.goto(origin);
+  await reviewPage.getByText("Workspace ready", { exact: true }).waitFor();
+  await reviewPage.getByRole("button", { name: "Play Deck A", exact: true }).click();
+  await reviewPage.getByRole("button", { name: "Review blend with Deck B", exact: true }).click();
+  const review = reviewPage.getByRole("dialog");
+  await review.getByText("Mix out · Deck A", { exact: true }).waitFor();
+  await review.getByText("Cue in · Deck B", { exact: true }).waitFor();
+  const readCross = () => reviewPage.getByLabel("Crossfader", { exact: true }).inputValue();
+  const initialCross = await readCross();
+  await review.getByRole("button", { name: "Preview blend", exact: true }).click();
+  await reviewPage.waitForFunction(() => window.blendPreviewPeak?.() > 0.001);
+  const previewSources = await reviewPage.evaluate(() => window.blendSources.slice(-2));
+  if (previewSources.length !== 2 || previewSources[0].when !== previewSources[1].when)
+    throw Error("Preview did not start both excerpts together");
+  if (await readCross() !== initialCross) throw Error("Preview moved the live crossfader");
+  await reviewPage.locator('button[aria-label="Play Deck B"]').waitFor({ state: "attached" });
+  await review.getByRole("button", { name: "Stop preview", exact: true }).click();
+  await review.getByRole("button", { name: "Approve and schedule blend", exact: true }).click();
+  await reviewPage.getByText(/Blend scheduled · Deck B/).waitFor();
+  const approved = await reviewPage.evaluate(() => window.blendSources.at(-1));
+  if (approved.offset !== previewSources[1].offset) throw Error("Approval used a different incoming cue than the preview");
+  await reviewPage.getByRole("button", { name: "Cancel blend", exact: true }).click();
+  await reviewPage.getByRole("button", { name: "Play Deck B", exact: true }).waitFor();
+  await reviewPage.getByRole("button", { name: "Pause Deck A", exact: true }).waitFor();
+  if (await readCross() !== initialCross) throw Error("Cancelling the queued blend moved the crossfader");
+  await reviewPage.close();
+  console.log("PASS · Heard the isolated two-track preview, approved its cue and cancelled without changing the live mix");
   const phrasePage = await browser.newPage();
   const phraseTime = 12 * 60 / 124;
   const sampleRate = 8000;

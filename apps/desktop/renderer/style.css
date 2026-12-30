@@ -1093,6 +1093,27 @@ td:last-child {
 .copilot-cue small {
   line-height: 1.35;
 }
+.blend-cues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.blend-cues > div {
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.blend-cues dt {
+  color: var(--lime);
+  font-size: 11px;
+}
+.blend-cues dd {
+  margin: 3px 0 0;
+}
+.blend-actions {
+  flex-wrap: wrap;
+}
 .candidate {
   margin-top: 13px;
 }

@@ -25,6 +25,7 @@ import {
 } from "../studio";
 import { padKeys } from "../../../../packages/beat-engine/pattern";
 import { Plan } from "./Library";
+import { BlendReview } from "./BlendReview";
 export const defaults: Record<string, string> = {
   playA: "z",
   playB: "x",
@@ -417,6 +418,7 @@ export function Modal() {
     settings: "Studio settings",
     shortcuts: "Keyboard shortcuts",
     plan: "Transition plan",
+    blend: "Review blend",
     catalog: "Product roadmap",
     edit: "Track metadata",
   };
@@ -445,6 +447,8 @@ export function Modal() {
           <Shortcuts />
         ) : d === "plan" ? (
           <Plan />
+        ) : d === "blend" ? (
+          <BlendReview />
         ) : d === "edit" ? (
           <Edit />
         ) : d === "catalog" ? (

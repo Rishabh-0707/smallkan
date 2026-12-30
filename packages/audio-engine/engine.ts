@@ -1,4 +1,4 @@
-import { handoffPlan, handoffCurves, handoffCue } from "./handoff";
+import { handoffPlan, handoffCurves, handoffCue, type ReviewedBlendTiming } from "./handoff";
 import { detectPhraseBoundaries } from "./phrases";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
@@ -752,8 +752,8 @@ export class WebAudioEngine implements AudioEngine {
     end: number;
     track: Track;
     started: boolean;
-    previousKeyLock: boolean;
-    previousFollowBpm: number | null;
+    initialCross: number;
+    restoreIncoming: () => void;
     finish: () => void;
   } | null = null;
   handoffRemaining(from: DeckID) {
@@ -824,20 +824,66 @@ export class WebAudioEngine implements AudioEngine {
     incoming.followBpm = followBpm;
     incoming.seek(cue);
     incoming.play(plan.start - preroll);
-    const curves = handoffCurves(from);
+    this.armDeckHandoff({
+      from, to, ...plan, track, started: false, initialCross: from === "A" ? 0 : 1,
+      restoreIncoming: () => {
+        incoming.pause();
+        incoming.seek(0);
+        incoming.setKeyLock(previousKeyLock);
+        incoming.followBpm = previousFollowBpm;
+      },
+      finish,
+    });
+    return to;
+  }
+  scheduleReviewedBlend(from: DeckID, timing: ReviewedBlendTiming, finish: () => void) {
+    const to = from === "A" ? "B" : "A";
+    const out = this.channels[from], incoming = this.channels[to];
+    const now = this.ctx.currentTime;
+    const { outAt, inAt, outRate, inRate, seconds } = timing;
+    if (this.handoff || !out.playing || incoming.playing || out.loop || incoming.loop ||
+        !out.buffer || !incoming.buffer || !incoming.track)
+      throw Error("Play the reference deck with loops off and keep the incoming deck paused");
+    if (![outAt, inAt, outRate, inRate, seconds].every(Number.isFinite) ||
+        outRate <= 0 || Math.abs(out.currentRate - outRate) > 0.0001 ||
+        inRate < 0.75 || inRate > 1.25 || inAt < 0 || seconds <= 0 ||
+        inAt + seconds * inRate > incoming.buffer.duration)
+      throw Error("Refresh the blend plan for the current deck settings");
+    const preroll = incoming.keyLock ? incoming.keyLockDelay : 0;
+    const referenceTime = now + (out.keyLock ? out.keyLockDelay : 0);
+    const start = referenceTime + (outAt - out.audiblePositionAt(referenceTime)) / outRate;
+    const end = start + seconds;
+    if (start < now + preroll + 0.15 || end > out.endTime)
+      throw Error("The planned entry is no longer ahead. Refresh the plan.");
+    const previous = { at: incoming.at, rate: incoming.settings.rate, follow: incoming.followBpm };
+    incoming.set("rate", inRate);
+    incoming.seek(inAt);
+    incoming.play(start - preroll);
+    this.armDeckHandoff({
+      from, to, start, end, track: incoming.track, started: false, initialCross: this.cross,
+      restoreIncoming: () => {
+        incoming.pause();
+        incoming.set("rate", previous.rate);
+        incoming.followBpm = previous.follow;
+        incoming.seek(previous.at);
+      },
+      finish: () => {
+        out.pause();
+        finish();
+      },
+    });
+  }
+  private armDeckHandoff(handoff: NonNullable<WebAudioEngine["handoff"]>) {
+    const { from, start, end, initialCross } = handoff;
+    const curves = handoffCurves(from, initialCross);
     for (const id of deckIDs) {
       const gain = this.channels[id].cross.gain;
       gain.cancelScheduledValues(this.ctx.currentTime);
-      gain.setValueAtTime(id === from ? 1 : 0, this.ctx.currentTime);
-      if (plan.duration)
-        gain.setValueCurveAtTime(curves[id], plan.start, plan.duration);
-      else gain.setValueAtTime(id === to ? 1 : 0, plan.end);
+      gain.setValueAtTime(curves[id][0], this.ctx.currentTime);
+      if (end > start) gain.setValueCurveAtTime(curves[id], start, end - start);
+      else gain.setValueAtTime(id === handoff.to ? 1 : 0, end);
     }
-    this.handoff = {
-      from, to, ...plan, track, started: false,
-      previousKeyLock, previousFollowBpm, finish,
-    };
-    return to;
+    this.handoff = handoff;
   }
   cancelHandoff() {
     const h = this.handoff;
@@ -850,16 +896,11 @@ export class WebAudioEngine implements AudioEngine {
             ? 1
             : 0
           : clamp((now - h.start) / (h.end - h.start), 0, 1);
-    if (now < h.start) {
-      const incoming = this.channels[h.to];
-      incoming.pause();
-      incoming.seek(0);
-      incoming.setKeyLock(h.previousKeyLock);
-      incoming.followBpm = h.previousFollowBpm;
-    }
+    if (now < h.start) h.restoreIncoming();
     for (const id of deckIDs)
       this.channels[id].cross.gain.cancelAndHoldAtTime(now);
-    this.mix(h.from === "A" ? progress : 1 - progress);
+    const finalCross = h.to === "A" ? 0 : 1;
+    this.mix(h.initialCross + (finalCross - h.initialCross) * progress);
   }
   private checkHandoff() {
     const h = this.handoff;

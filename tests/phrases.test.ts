@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { detectPhraseBoundaries } from "../packages/audio-engine/phrases";
 import { beatAt } from "../packages/audio-engine/grid";
 import { suggestEntryWindows } from "../packages/intelligence/entry-windows";
+import { compareBlend } from "../packages/intelligence/blend-plan";
 import type { Track } from "../packages/music-library/types";
 
 const track = {
@@ -124,4 +125,33 @@ it("keeps timing unknown without a known grid or supporting audio evidence", () 
   expect(
     suggestEntryWindows(track, 40, flat, [12, 64], 2.2, "hold").nextTrack?.beat,
   ).toBe(12);
+});
+
+it("pairs phrase starts using both source envelopes and leaves room for an audible preview", () => {
+  const makeSource = (
+    id: string,
+    phraseBeats: number[],
+    level: (time: number) => number,
+  ) => ({
+    track: { ...track, id, bpm: 120, firstBeat: 0, tempoChanges: undefined },
+    duration: 40,
+    phraseBeats,
+    rms: Float32Array.from({ length: 400 }, (_, bin) => level(bin / 10)),
+  });
+  const outgoing = makeSource("out", [24], (time) => (time < 12 ? 0.3 : 0.12));
+  const incoming = makeSource("in", [8], (time) => (time < 4 ? 0 : 0.12));
+  expect(compareBlend(outgoing, incoming, 0, 1)).toMatchObject({
+    outAt: 12,
+    inAt: 4,
+    outPhrase: true,
+    inPhrase: true,
+    seconds: 8,
+    inRate: 1,
+  });
+  const moved = makeSource("other", [16], (time) => (time < 8 ? 0 : 0.12));
+  expect(compareBlend(outgoing, moved, 0, 1)?.inAt).toBe(8);
+  expect(compareBlend(outgoing, incoming, 31, 1)).toBeNull();
+  expect(
+    compareBlend(outgoing, { ...incoming, rms: new Float32Array(400) }, 0, 1),
+  ).toBeNull();
 });

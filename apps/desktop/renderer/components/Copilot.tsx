@@ -252,6 +252,14 @@ export function Copilot() {
                     : "Set a BPM and first downbeat to see entry cues."}
               </p>
             )}
+            <div className="recommend-actions">
+              <button
+                disabled={!track || !to.track || track.id === to.track.id}
+                onClick={() => patch({ dialog: "blend", blendFrom: fromId })}
+              >
+                Review blend with Deck {toId}
+              </button>
+            </div>
           </section>
           <section className="copilot-section" aria-label="Next track">
             <h3>Next track</h3>

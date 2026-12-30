@@ -64,11 +64,20 @@ export function handoffPlan(
   const duration = Math.min(seconds, Math.max(0, end - now - 0.1 - preroll));
   return { start: end - duration, end, duration };
 }
-export function handoffCurves(from: "A" | "B") {
+export interface ReviewedBlendTiming {
+  outAt: number;
+  inAt: number;
+  outRate: number;
+  inRate: number;
+  seconds: number;
+}
+
+export function handoffCurves(from: "A" | "B", initialCross = from === "A" ? 0 : 1) {
   const a = new Float32Array(129),
-    b = new Float32Array(129);
+    b = new Float32Array(129),
+    finalCross = from === "A" ? 1 : 0;
   for (let i = 0; i < a.length; i++) {
-    const g = crossGains(from === "A" ? i / 128 : 1 - i / 128);
+    const g = crossGains(initialCross + (finalCross - initialCross) * i / 128);
     a[i] = g[0];
     b[i] = g[1];
   }

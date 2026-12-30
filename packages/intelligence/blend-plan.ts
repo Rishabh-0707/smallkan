@@ -1,0 +1,109 @@
+import { beatAt, timeAtBeat } from "../audio-engine/grid";
+import type { Track } from "../music-library/types";
+import { meanSquare } from "./entry-windows";
+import { transition } from "./rules";
+
+interface BlendSource {
+  track: Track;
+  duration: number;
+  rms: Float32Array;
+  phraseBeats: readonly number[];
+}
+
+export function compareBlend(
+  outgoing: BlendSource,
+  incoming: BlendSource,
+  position: number,
+  rate: number,
+) {
+  const timing = transition(outgoing.track, incoming.track, rate);
+  if (
+    !timing ||
+    !Number.isFinite(timing.seconds) ||
+    timing.seconds <= 0 ||
+    outgoing.track.firstBeat === null ||
+    incoming.track.firstBeat === null ||
+    !outgoing.rms.length ||
+    !incoming.rms.length ||
+    outgoing.track.id === incoming.track.id
+  )
+    return null;
+  const beats = timing.bars * 4;
+  const positionBeat = beatAt(outgoing.track, position);
+  // Leave time to hear the full preview and still approve the selected point.
+  const firstOut = Math.max(4, Math.ceil((positionBeat + beats + 4) / 4) * 4);
+  const firstIn = Math.max(0, Math.ceil(beatAt(incoming.track, 0) / 4) * 4);
+  const outPhrases = new Set(outgoing.phraseBeats);
+  const inPhrases = new Set(incoming.phraseBeats);
+  const candidates = (source: BlendSource, first: number, last: number) => {
+    const results = [];
+    for (let beat = first; beat <= last; beat += 4) {
+      const at = timeAtBeat(source.track, beat);
+      const end = timeAtBeat(source.track, beat + beats);
+      if (end + 0.05 > source.duration) break;
+      const firstBar = meanSquare(
+        source.rms,
+        source.duration,
+        at,
+        timeAtBeat(source.track, beat + 4),
+      );
+      const overlap = meanSquare(source.rms, source.duration, at, end);
+      if (!(Math.min(firstBar, overlap) >= 0.003 ** 2)) continue;
+      results.push({ beat, at, firstBar, overlap });
+    }
+    return results;
+  };
+  const outs = candidates(outgoing, firstOut, firstOut + 48);
+  const ins = candidates(incoming, firstIn, firstIn + 32);
+  let best: {
+    outAt: number;
+    inAt: number;
+    outBeat: number;
+    inBeat: number;
+    outPhrase: boolean;
+    inPhrase: boolean;
+    levelDifferenceDb: number;
+  } | null = null;
+  let bestScore = -Infinity;
+  for (const out of outs) {
+    const before = meanSquare(
+      outgoing.rms,
+      outgoing.duration,
+      timeAtBeat(outgoing.track, out.beat - 4),
+      out.at,
+    );
+    const room = Math.min(
+      2,
+      Math.max(0, (10 * Math.log10(before / out.firstBar)) / 3),
+    );
+    for (const cue of ins) {
+      const outPhrase = outPhrases.has(out.beat);
+      const inPhrase = inPhrases.has(cue.beat);
+      const levelDifferenceDb = 10 * Math.log10(cue.overlap / out.overlap);
+      const headroom = Math.min(
+        2,
+        Math.max(0, (10 * Math.log10(cue.overlap / cue.firstBar)) / 3),
+      );
+      const score =
+        (outPhrase ? 3 : 0) +
+        (inPhrase ? 3 : 0) +
+        room +
+        headroom -
+        Math.abs(levelDifferenceDb) / 6 -
+        (out.beat - firstOut) * 0.09 -
+        (cue.beat - firstIn) * 0.08;
+      if (score <= bestScore) continue;
+      bestScore = score;
+      best = {
+        outAt: out.at,
+        inAt: cue.at,
+        outBeat: out.beat,
+        inBeat: cue.beat,
+        outPhrase,
+        inPhrase,
+        levelDifferenceDb,
+      };
+    }
+  }
+  return best && { ...timing, ...best, outRate: rate, inRate: timing.rate };
+}

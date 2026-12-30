@@ -56,12 +56,13 @@ import {
   voices,
 } from "../../../packages/beat-engine/pattern";
 import { transition } from "../../../packages/intelligence/rules";
+import { compareBlend } from "../../../packages/intelligence/blend-plan";
 export const audio = new WebAudioEngine();
 export type View =
   "Mix Studio" | "Music Library" | "Beat Lab" | "FX Studio" | "DJ Academy";
 export type Level = "Basic" | "Intermediate" | "Advanced";
 export type Dialog =
-  "settings" | "shortcuts" | "plan" | "catalog" | "edit" | null;
+  "settings" | "shortcuts" | "plan" | "blend" | "catalog" | "edit" | null;
 export function readSaved<T>(key: string, def: T): T {
   try {
     return JSON.parse(localStorage.getItem("smallkan." + key) ?? "null") ?? def;
@@ -154,6 +155,7 @@ interface State {
   level: Level;
   assist: "Manual" | "Learning" | "Assisted" | "Semi-automatic";
   dialog: Dialog;
+  blendFrom: DeckID;
   edit: Track | null;
   fav: string[];
   notice: string;
@@ -182,6 +184,7 @@ export const useStudio = create<State>(() => ({
   level: readSaved("level", "Basic"),
   assist: readSaved("assist", "Learning"),
   dialog: null,
+  blendFrom: "A",
   edit: null,
   fav: readSaved("favourites", []),
   notice: "",
@@ -261,6 +264,7 @@ export function armQueue(
   blend = state().queueBlend,
   alignPhrases = state().queuePhrase,
 ) {
+  if (deck && reviewedBlendPending) cancelFade();
   queueProgression.arm(null);
   preloadedQueue.arm(null);
   patch({ queueBlend: blend, queuePhrase: alignPhrases });
@@ -287,6 +291,7 @@ audio.onKeyLockError = notify;
 let flash: ReturnType<typeof setTimeout>,
   padTimer: ReturnType<typeof setTimeout>,
   fade: ReturnType<typeof setInterval> | undefined;
+let reviewedBlendPending = false;
 export function notify(notice: string) {
   patch({ notice });
   clearTimeout(flash);
@@ -322,6 +327,7 @@ function upsert(t: Track) {
   for (const id of deckIDs) {
     const channel = audio.channels[id], previous = channel.track;
     if (previous?.id !== t.id) continue;
+    if (reviewedBlendPending) cancelFade();
     if (preloadedQueue.deck && channel.playing && channel.followBpm !== null && (
       previous.bpm !== t.bpm || previous.firstBeat !== t.firstBeat ||
       JSON.stringify(previous.tempoChanges ?? []) !== JSON.stringify(t.tempoChanges ?? [])
@@ -647,6 +653,10 @@ export function favorite(id: string) {
 }
 export function cancelFade() {
   clearInterval(fade);
+  if (reviewedBlendPending) {
+    reviewedBlendPending = false;
+    audio.cancelHandoff();
+  }
   if (state().transitioning) patch({ transitioning: false });
 }
 type Command =
@@ -668,11 +678,14 @@ export async function command(c: Command) {
     if ("value" in c && !Number.isFinite(c.value))
       throw Error("Invalid control value");
     switch (c.type) {
-      case "play":
+      case "play": {
+        const wasPlaying = audio.channels[c.id].playing;
         cancelFade();
-        await audio.toggle(c.id);
+        // Cancelling a scheduled blend can already pause its incoming source.
+        if (!wasPlaying || audio.channels[c.id].playing) await audio.toggle(c.id);
         if (audio.channels[c.id].playing) note("play" + c.id);
         break;
+      }
       case "seek":
         cancelFade();
         audio.seek(c.id, c.value);
@@ -683,6 +696,7 @@ export async function command(c: Command) {
         audio.seek(c.id, audio.channels[c.id].cues[0] ?? 0);
         break;
       case "keyLock":
+        if (reviewedBlendPending) cancelFade();
         await audio.setKeyLock(c.id, !audio.channels[c.id].keyLock);
         break;
       case "follow":
@@ -824,6 +838,60 @@ export function applyCopilotBeat(name: string, pattern: Pattern) {
     notify(message(error));
   }
 }
+export function readReviewedBlend(from: DeckID) {
+  const to = from === "A" ? "B" : "A";
+  const reference = audio.channels[from], incoming = audio.channels[to];
+  const outTrack = reference.track, inTrack = incoming.track;
+  const outBuffer = reference.buffer, inBuffer = incoming.buffer;
+  if (!outTrack || !inTrack || !outBuffer || !inBuffer || !reference.wave || !incoming.wave)
+    return null;
+  const plan = compareBlend(
+    { track: outTrack, duration: outBuffer.duration, rms: reference.wave.rms, phraseBeats: audio.deckPhraseBeats(from) },
+    { track: inTrack, duration: inBuffer.duration, rms: incoming.wave.rms, phraseBeats: audio.deckPhraseBeats(to) },
+    reference.audiblePositionAt(audio.ctx.currentTime), reference.currentRate,
+  );
+  return plan && { plan, from, to, outTrack, inTrack, cross: audio.cross,
+    buffers: from === "A" ? { A: outBuffer, B: inBuffer } : { A: inBuffer, B: outBuffer } };
+}
+export type ReviewedBlend = NonNullable<ReturnType<typeof readReviewedBlend>>;
+
+export function reviewedBlendProblem(draft: ReviewedBlend) {
+  const out = audio.channels[draft.from], incoming = audio.channels[draft.to];
+  if (out.track !== draft.outTrack || incoming.track !== draft.inTrack ||
+      out.buffer !== draft.buffers[draft.from] || incoming.buffer !== draft.buffers[draft.to] ||
+      Math.abs(out.currentRate - draft.plan.outRate) > 0.0001 || audio.cross !== draft.cross)
+    return "Deck settings changed. Refresh the blend plan.";
+  const s = state();
+  if (s.assist === "Manual" || s.transitioning || s.autoQueue || s.queueLoading)
+    return "Approval needs assistance enabled and automatic progression off.";
+  if (!out.playing || incoming.playing || out.loop || incoming.loop)
+    return `Play Deck ${draft.from}, keep Deck ${draft.to} paused, and turn off deck loops to approve.`;
+  const lead = (draft.plan.outAt - out.audiblePositionAt(audio.ctx.currentTime)) / out.currentRate;
+  if (lead < 0.15 + (incoming.keyLock ? incoming.keyLockDelay : 0))
+    return "The entry point is too close or has passed. Refresh the blend plan.";
+  return null;
+}
+
+export async function approveReviewedBlend(draft: ReviewedBlend) {
+  try {
+    await audio.resumeAudio();
+    if (state().dialog !== "blend") return;
+    const problem = reviewedBlendProblem(draft);
+    if (problem) throw Error(problem);
+    audio.scheduleReviewedBlend(draft.from, draft.plan, () => {
+      reviewedBlendPending = false;
+      patch({ transitioning: false });
+      snapshot();
+      notify(`Transition complete · Deck ${draft.to} is live`);
+    });
+    reviewedBlendPending = true;
+    patch({ dialog: null, transitioning: true });
+    notify(`Blend scheduled · Deck ${draft.to} will enter on the reviewed bar`);
+  } catch (error) {
+    notify(message(error));
+  }
+}
+
 export async function applyTransition() {
   armQueue(null);
   const a = audio.channels.A,

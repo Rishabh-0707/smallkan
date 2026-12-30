@@ -17,7 +17,7 @@ export interface EntryWindow {
 
 // The waveform already holds sampled RMS bins spanning the decoded source.
 // Weight partial bins and average power so short slices do not bias the result.
-function meanSquare(
+export function meanSquare(
   rms: Float32Array,
   duration: number,
   start: number,

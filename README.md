@@ -4,6 +4,8 @@
 
 Smallkan is an offline-first DJ and live production workstation. Mix on two decks, build multitrack arrangements in Beat Lab, and launch your own WAV chops, loops and scenes from a MIDI controller. Two original practice tracks are loaded on first launch.
 
+[Try the live browser demo](https://rishabh-0707.github.io/smallkan/)
+
 ## Download Smallkan
 
 The [v0.1.0 public preview](https://github.com/Rishabh-0707/smallkan/releases/tag/v0.1.0) runs locally. Pick the installer for your system.
@@ -42,7 +44,7 @@ On Windows, activate the environment with `.venv\Scripts\Activate.ps1` and set `
 
 ## Browser preview
 
-Run the preview from the repository root after `npm ci`.
+To run the preview locally, use this command from the repository root after `npm ci`.
 
 ```sh
 npm run dev
@@ -50,7 +52,7 @@ npm run dev
 
 Open the local URL printed by Vite to try the practice tracks, mixer and Beat Lab. The browser stores imports in IndexedDB and uses a tempo-only estimator. MIDI requires browser support and permission. Native MIDI, the SQLite library, and Python track analysis are available in the desktop app.
 
-For static hosting, run `npm run build` and serve the generated `dist/` directory over HTTPS. GitHub Pages is a hosting option. The project currently publishes desktop installers on GitHub and the browser preview is available locally.
+The [Browser demo workflow](.github/workflows/pages.yml) deploys the production build to GitHub Pages when app or build files change on `main`. For self-hosting, run `npm run build` and serve the generated `dist/` directory over HTTPS.
 
 ## Make a first mix
 

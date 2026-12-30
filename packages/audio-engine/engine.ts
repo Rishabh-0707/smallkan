@@ -1,4 +1,5 @@
 import { handoffPlan, handoffCurves, handoffCue } from "./handoff";
+import { deckLowShelfHz, scheduleBlendBassCut } from "./blend-eq";
 import { alignReviewedRates, timeAtSourceOffset, type ReviewedBlendTiming } from "./reviewed-timing";
 import { detectPhraseBoundaries } from "./phrases";
 import { keyLockDelayFrames } from "./key-lock-timing";
@@ -246,7 +247,7 @@ class Channel {
   ) {
     this.input = ctx.createGain();
     this.input.gain.value = 0.75;
-    this.low = biquad(ctx, "lowshelf", 250);
+    this.low = biquad(ctx, "lowshelf", deckLowShelfHz);
     this.mid = biquad(ctx, "peaking", 1200);
     this.high = biquad(ctx, "highshelf", 4000);
     this.hp = biquad(ctx, "highpass", 18);
@@ -847,7 +848,7 @@ export class WebAudioEngine implements AudioEngine {
     });
     return to;
   }
-  scheduleReviewedBlend(from: DeckID, timing: ReviewedBlendTiming, finish: () => void) {
+  scheduleReviewedBlend(from: DeckID, timing: ReviewedBlendTiming, finish: () => void, bassCut = 0) {
     const to = from === "A" ? "B" : "A";
     const out = this.channels[from], incoming = this.channels[to];
     const now = this.ctx.currentTime;
@@ -870,15 +871,27 @@ export class WebAudioEngine implements AudioEngine {
     incoming.set("rate", rates[0].rate);
     incoming.seek(inAt);
     incoming.play(start - preroll, rates);
+    const low = incoming.settings.low;
+    const cut = Number.isFinite(bassCut) ? clamp(bassCut, 0, Math.min(6, low - bounds.low[0])) : 0;
+    if (cut) scheduleBlendBassCut(incoming.low.gain, low, cut, start, end);
+    const restoreLow = () => {
+      if (!cut) return;
+      incoming.low.gain.cancelAndHoldAtTime(this.ctx.currentTime);
+      smooth(incoming.low.gain, incoming.settings.low, this.ctx);
+    };
     this.armDeckHandoff({
       from, to, start, end, track: incoming.track, started: false, initialCross: this.cross,
       restoreIncoming: () => {
+        restoreLow();
         incoming.pause();
         incoming.set("rate", previous.rate);
         incoming.followBpm = previous.follow;
         incoming.seek(previous.at);
       },
-      releaseIncoming: () => incoming.stopFollowing(),
+      releaseIncoming: () => {
+        restoreLow();
+        incoming.stopFollowing();
+      },
       finish: () => {
         out.pause();
         if (clock.followBpm !== null && incoming.track && canFollow(incoming.track, clock.followBpm)) {

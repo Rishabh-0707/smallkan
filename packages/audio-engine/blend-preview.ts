@@ -1,4 +1,5 @@
 import { handoffCurves } from "./handoff";
+import { deckLowShelfHz, scheduleBlendBassCut } from "./blend-eq";
 import { linearFollowPlan } from "./follow";
 import { KeyLockNode } from "./key-lock";
 import { keyLockDelayFrames } from "./key-lock-timing";
@@ -19,6 +20,7 @@ export function playBlendPreview(
   cross: number,
   finished: () => void,
   failed: () => void,
+  bassCut = 0,
 ) {
   const to = from === "A" ? "B" : "A";
   const delay = keyLockDelayFrames(context.sampleRate) / context.sampleRate;
@@ -62,28 +64,37 @@ export function playBlendPreview(
     source.buffer = buffers[id];
     source.playbackRate.value = first.rate;
     const key = keyLocks[id] ? new KeyLockNode(context, first.time) : null;
+    const shelf =
+      id === to && bassCut > 0 ? context.createBiquadFilter() : null;
+    if (shelf) {
+      shelf.type = "lowshelf";
+      shelf.frequency.value = deckLowShelfHz;
+      scheduleBlendBassCut(shelf.gain, 0, bassCut, start, end);
+      shelf.connect(gain);
+    }
     if (key) {
       key.rate.value = first.rate;
-      source.connect(key).connect(gain);
-    } else source.connect(gain);
+      source.connect(key).connect(shelf ?? gain);
+    } else source.connect(shelf ?? gain);
     for (const point of rates) {
       source.playbackRate.setValueAtTime(point.rate, point.time);
       key?.rate.setValueAtTime(point.rate, point.time);
     }
     gain.gain.setValueCurveAtTime(curves[id], start, end - start);
     gain.connect(output);
-    return { source, gain, key, first };
+    return { source, gain, key, shelf, first };
   });
   let remaining = nodes.length;
   let active = true;
   const close = (stop: boolean) => {
     if (!active) return;
     active = false;
-    for (const { source, gain, key } of nodes) {
+    for (const { source, gain, key, shelf } of nodes) {
       source.onended = null;
       if (stop) source.stop();
       source.disconnect();
       gain.disconnect();
+      shelf?.disconnect();
       if (key) void key.dispose();
     }
     output.disconnect();

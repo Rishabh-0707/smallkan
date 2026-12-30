@@ -77,6 +77,8 @@ Once you have two different tracks loaded, use **Review blend** in Copilot. It c
 
 **Preview blend** auditions the fade on system output at reduced level. Both preview and approved playback use each deck’s current key-lock setting. Enable key lock on each deck whose pitch you want to preserve. The preview bypasses mixer effects and the master recording. With the reference deck playing and the incoming deck paused, **Approve and schedule blend** starts the incoming deck at the reviewed cue when the reference reaches the planned bar. Use **Cancel blend** for manual control or **Refresh blend plan** if that point has passed. Review needs known downbeats and an overlap that stays within ±25% playback speed. Approval requires loops off.
 
+**Blend clash check** compares the aligned decoded audio at the planned crossfade levels. It flags bars with simultaneous low-end energy or possible vocal overlap. Vocal warnings estimate changing, centered midrange and can pick up leads or other instruments, so verify them by ear. Use **Try cleaner cues** when Copilot finds a playable pair with fewer flagged bars. For a bass clash, you can audition a temporary cut to the incoming low EQ and include it in the live blend. The low EQ returns to its prior setting by the end of the fade.
+
 **Beat suggestion** offers an editable percussion layer based on the reference track’s genre tag and your set direction. **Load beat** prepares it in Beat Lab while the sequencer is stopped. **Queue beat for next bar** switches to it during pattern playback. Both follow Beat Lab’s current master tempo and leave active arrangements, pad recording, and existing queued switches alone. The tempo direction is a pace guide. Use your own read of the room.
 
 ## Controls and persistence

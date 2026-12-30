@@ -1114,6 +1114,33 @@ td:last-child {
 .blend-actions {
   flex-wrap: wrap;
 }
+.blend-clashes {
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.blend-clashes h3 {
+  font-size: 12px;
+}
+.blend-clashes strong {
+  color: #f7ca72;
+}
+.blend-alternative {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.modal-body .blend-eq {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.modal-body .blend-eq input {
+  width: auto;
+}
 .candidate {
   margin-top: 13px;
 }

@@ -21,6 +21,7 @@ import {
 import { create } from "zustand";
 import {
   WebAudioEngine,
+  bounds,
   type LiveClipBars,
   maxArrangementBars,
   maxArrangementPatterns,
@@ -845,13 +846,18 @@ export function readReviewedBlend(from: DeckID) {
   const outBuffer = reference.buffer, inBuffer = incoming.buffer;
   if (!outTrack || !inTrack || !outBuffer || !inBuffer || !reference.wave || !incoming.wave)
     return null;
+  const outgoing = { track: outTrack, duration: outBuffer.duration, rms: reference.wave.rms,
+    phraseBeats: audio.deckPhraseBeats(from), buffer: outBuffer };
+  const arriving = { track: inTrack, duration: inBuffer.duration, rms: incoming.wave.rms,
+    phraseBeats: audio.deckPhraseBeats(to), buffer: inBuffer };
+  const position = reference.audiblePositionAt(audio.ctx.currentTime);
   const plan = compareBlend(
-    { track: outTrack, duration: outBuffer.duration, rms: reference.wave.rms, phraseBeats: audio.deckPhraseBeats(from) },
-    { track: inTrack, duration: inBuffer.duration, rms: incoming.wave.rms, phraseBeats: audio.deckPhraseBeats(to) },
-    reference.audiblePositionAt(audio.ctx.currentTime),
+    outgoing, arriving, position,
     { rate: reference.currentRate, followBpm: reference.followBpm },
   );
   return plan && { plan, from, to, outTrack, inTrack, cross: audio.cross,
+    outgoing, arriving, position, incomingLow: incoming.settings.low,
+    suggestedBassCut: Math.max(0, Math.min(6, Math.floor(incoming.settings.low - bounds.low[0]))),
     keyLocks: { A: audio.channels.A.keyLock, B: audio.channels.B.keyLock },
     buffers: from === "A" ? { A: outBuffer, B: inBuffer } : { A: inBuffer, B: outBuffer } };
 }
@@ -878,17 +884,19 @@ export function reviewedBlendProblem(draft: ReviewedBlend) {
   return null;
 }
 
-export function approveReviewedBlend(draft: ReviewedBlend) {
+export function approveReviewedBlend(draft: ReviewedBlend, bassCut = 0) {
   try {
     if (state().dialog !== "blend") return;
     const problem = reviewedBlendProblem(draft);
     if (problem) throw Error(problem);
+    if (bassCut && audio.channels[draft.to].settings.low !== draft.incomingLow)
+      throw Error("Incoming low EQ changed. Refresh the blend plan.");
     audio.scheduleReviewedBlend(draft.from, draft.plan, () => {
       reviewedBlendPending = false;
       patch({ transitioning: false });
       snapshot();
       notify(`Transition complete · Deck ${draft.to} is live`);
-    });
+    }, bassCut);
     reviewedBlendPending = true;
     patch({ dialog: null, transitioning: true });
     notify(`Blend scheduled · Deck ${draft.to} will enter on the reviewed bar`);

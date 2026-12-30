@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { exercise } from "./flows.mjs";
+import { verifyBlendClashes } from "./blend-clash-flow.mjs";
 const dir = resolve("dist");
 const mime = {
   ".html": "text/html",
@@ -182,6 +183,7 @@ try {
   if (await readCross() !== initialCross) throw Error("Cancelling the queued blend moved the crossfader");
   await reviewPage.close();
   console.log("PASS · Heard the isolated two-track preview, approved its cue and cancelled without changing the live mix");
+  await verifyBlendClashes(browser, origin);
   const phrasePage = await browser.newPage();
   const phraseTime = 12 * 60 / 124;
   const sampleRate = 8000;

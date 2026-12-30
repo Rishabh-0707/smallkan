@@ -7,11 +7,23 @@ import {
   type ReviewedBlendTiming,
 } from "../audio-engine/reviewed-timing";
 
-interface BlendSource {
+export interface BlendSource {
   track: Track;
   duration: number;
   rms: Float32Array;
   phraseBeats: readonly number[];
+}
+
+export function blendSearchBounds(
+  outgoing: Track,
+  incoming: Track,
+  position: number,
+) {
+  const positionBeat = beatAt(outgoing, position);
+  // Leave time to hear the full preview and still approve the selected point.
+  const firstOut = Math.max(4, Math.ceil((positionBeat + 20) / 4) * 4);
+  const firstIn = Math.max(0, Math.ceil(beatAt(incoming, 0) / 4) * 4);
+  return { firstOut, lastOut: firstOut + 48, firstIn, lastIn: firstIn + 32 };
 }
 
 export function compareBlend(
@@ -19,6 +31,7 @@ export function compareBlend(
   incoming: BlendSource,
   position: number,
   clock: BlendClock,
+  adjustScore?: (outBeat: number, inBeat: number) => number,
 ) {
   if (
     !outgoing.track.bpm ||
@@ -31,10 +44,11 @@ export function compareBlend(
   )
     return null;
   const beats = 16;
-  const positionBeat = beatAt(outgoing.track, position);
-  // Leave time to hear the full preview and still approve the selected point.
-  const firstOut = Math.max(4, Math.ceil((positionBeat + beats + 4) / 4) * 4);
-  const firstIn = Math.max(0, Math.ceil(beatAt(incoming.track, 0) / 4) * 4);
+  const { firstOut, lastOut, firstIn, lastIn } = blendSearchBounds(
+    outgoing.track,
+    incoming.track,
+    position,
+  );
   const outPhrases = new Set(outgoing.phraseBeats);
   const inPhrases = new Set(incoming.phraseBeats);
   const candidates = (source: BlendSource, first: number, last: number) => {
@@ -55,8 +69,8 @@ export function compareBlend(
     }
     return results;
   };
-  const outs = candidates(outgoing, firstOut, firstOut + 48);
-  const ins = candidates(incoming, firstIn, firstIn + 32);
+  const outs = candidates(outgoing, firstOut, lastOut);
+  const ins = candidates(incoming, firstIn, lastIn);
   let best: {
     timing: ReviewedBlendTiming;
     outBeat: number;
@@ -92,7 +106,8 @@ export function compareBlend(
         headroom -
         Math.abs(levelDifferenceDb) / 6 -
         (out.beat - firstOut) * 0.09 -
-        (cue.beat - firstIn) * 0.08;
+        (cue.beat - firstIn) * 0.08 +
+        (adjustScore?.(out.beat, cue.beat) ?? 0);
       if (score <= bestScore) continue;
       const timing = reviewedTiming(
         outgoing.track,
@@ -117,3 +132,5 @@ export function compareBlend(
   const { timing, ...evidence } = best;
   return { ...timing, ...evidence };
 }
+
+export type BlendPlan = NonNullable<ReturnType<typeof compareBlend>>;

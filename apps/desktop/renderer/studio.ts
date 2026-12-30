@@ -848,9 +848,11 @@ export function readReviewedBlend(from: DeckID) {
   const plan = compareBlend(
     { track: outTrack, duration: outBuffer.duration, rms: reference.wave.rms, phraseBeats: audio.deckPhraseBeats(from) },
     { track: inTrack, duration: inBuffer.duration, rms: incoming.wave.rms, phraseBeats: audio.deckPhraseBeats(to) },
-    reference.audiblePositionAt(audio.ctx.currentTime), reference.currentRate,
+    reference.audiblePositionAt(audio.ctx.currentTime),
+    { rate: reference.currentRate, followBpm: reference.followBpm },
   );
   return plan && { plan, from, to, outTrack, inTrack, cross: audio.cross,
+    keyLocks: { A: audio.channels.A.keyLock, B: audio.channels.B.keyLock },
     buffers: from === "A" ? { A: outBuffer, B: inBuffer } : { A: inBuffer, B: outBuffer } };
 }
 export type ReviewedBlend = NonNullable<ReturnType<typeof readReviewedBlend>>;
@@ -859,7 +861,10 @@ export function reviewedBlendProblem(draft: ReviewedBlend) {
   const out = audio.channels[draft.from], incoming = audio.channels[draft.to];
   if (out.track !== draft.outTrack || incoming.track !== draft.inTrack ||
       out.buffer !== draft.buffers[draft.from] || incoming.buffer !== draft.buffers[draft.to] ||
-      Math.abs(out.currentRate - draft.plan.outRate) > 0.0001 || audio.cross !== draft.cross)
+      out.followBpm !== draft.plan.clock.followBpm ||
+      (out.followBpm === null && Math.abs(out.currentRate - draft.plan.clock.rate) > 0.0001) ||
+      out.keyLock !== draft.keyLocks[draft.from] || incoming.keyLock !== draft.keyLocks[draft.to] ||
+      audio.cross !== draft.cross)
     return "Deck settings changed. Refresh the blend plan.";
   const s = state();
   if (s.assist === "Manual" || s.transitioning || s.autoQueue || s.queueLoading)
@@ -867,7 +872,7 @@ export function reviewedBlendProblem(draft: ReviewedBlend) {
   if (!out.playing || incoming.playing || out.loop || incoming.loop)
     return `Play Deck ${draft.from}, keep Deck ${draft.to} paused, and turn off deck loops to approve.`;
   if (audio.ctx.state !== "running") return "Resume audio before approving the blend.";
-  const lead = (draft.plan.outAt - out.audiblePositionAt(audio.ctx.currentTime)) / out.currentRate;
+  const lead = out.audibleTimeAt(draft.plan.outAt) - audio.ctx.currentTime;
   if (lead < 0.15 + (incoming.keyLock ? incoming.keyLockDelay : 0))
     return "The entry point is too close or has passed. Refresh the blend plan.";
   return null;

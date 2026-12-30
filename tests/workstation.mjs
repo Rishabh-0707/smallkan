@@ -111,6 +111,16 @@ try {
   await copilotPage.close();
   console.log("PASS · Copilot follows Deck B, queues and stages a track, and switches a suggested beat on the next bar");
   const reviewPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await reviewPage.route("**/practice/catalog.json", async (route) => {
+    const tracks = await (await route.fetch()).json();
+    for (const [index, track] of tracks.slice(0, 2).entries()) {
+      track.tempoChanges = Array.from({ length: 10 }, (_, i) => ({
+        time: (i + 1) * 5 + index,
+        bpm: i % 2 ? 128 - index * 4 : 110 + index * 4,
+      }));
+    }
+    await route.fulfill({ json: tracks });
+  });
   await reviewPage.addInitScript(() => {
     window.blendSources = [];
     const create = AudioContext.prototype.createBufferSource;
@@ -140,17 +150,24 @@ try {
   });
   await reviewPage.goto(origin);
   await reviewPage.getByText("Workspace ready", { exact: true }).waitFor();
+  await reviewPage.getByLabel("Experience level").selectOption("Intermediate");
+  for (const deck of ["A", "B"]) {
+    const lock = reviewPage.getByRole("button", { name: `Key lock Deck ${deck}`, exact: true });
+    await lock.click();
+    await reviewPage.getByRole("button", { name: `Key lock Deck ${deck}`, exact: true, pressed: true }).waitFor();
+  }
   await reviewPage.getByRole("button", { name: "Play Deck A", exact: true }).click();
   await reviewPage.getByRole("button", { name: "Review blend with Deck B", exact: true }).click();
   const review = reviewPage.getByRole("dialog");
   await review.getByText("Mix out · Deck A", { exact: true }).waitFor();
   await review.getByText("Cue in · Deck B", { exact: true }).waitFor();
+  await review.getByText(/\d+\.\d–\d+\.\d BPM/).waitFor();
   const readCross = () => reviewPage.getByLabel("Crossfader", { exact: true }).inputValue();
   const initialCross = await readCross();
   await review.getByRole("button", { name: "Preview blend", exact: true }).click();
   await reviewPage.waitForFunction(() => window.blendPreviewPeak?.() > 0.001);
   const previewSources = await reviewPage.evaluate(() => window.blendSources.slice(-2));
-  if (previewSources.length !== 2 || previewSources[0].when !== previewSources[1].when)
+  if (previewSources.length !== 2 || Math.abs(previewSources[0].when - previewSources[1].when) > 1e-6)
     throw Error("Preview did not start both excerpts together");
   if (await readCross() !== initialCross) throw Error("Preview moved the live crossfader");
   await reviewPage.locator('button[aria-label="Play Deck B"]').waitFor({ state: "attached" });

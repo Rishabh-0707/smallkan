@@ -1,7 +1,11 @@
 import { beatAt, timeAtBeat } from "../audio-engine/grid";
 import type { Track } from "../music-library/types";
 import { meanSquare } from "./entry-windows";
-import { transition } from "./rules";
+import {
+  reviewedTiming,
+  type BlendClock,
+  type ReviewedBlendTiming,
+} from "../audio-engine/reviewed-timing";
 
 interface BlendSource {
   track: Track;
@@ -14,13 +18,11 @@ export function compareBlend(
   outgoing: BlendSource,
   incoming: BlendSource,
   position: number,
-  rate: number,
+  clock: BlendClock,
 ) {
-  const timing = transition(outgoing.track, incoming.track, rate);
   if (
-    !timing ||
-    !Number.isFinite(timing.seconds) ||
-    timing.seconds <= 0 ||
+    !outgoing.track.bpm ||
+    !incoming.track.bpm ||
     outgoing.track.firstBeat === null ||
     incoming.track.firstBeat === null ||
     !outgoing.rms.length ||
@@ -28,7 +30,7 @@ export function compareBlend(
     outgoing.track.id === incoming.track.id
   )
     return null;
-  const beats = timing.bars * 4;
+  const beats = 16;
   const positionBeat = beatAt(outgoing.track, position);
   // Leave time to hear the full preview and still approve the selected point.
   const firstOut = Math.max(4, Math.ceil((positionBeat + beats + 4) / 4) * 4);
@@ -56,8 +58,7 @@ export function compareBlend(
   const outs = candidates(outgoing, firstOut, firstOut + 48);
   const ins = candidates(incoming, firstIn, firstIn + 32);
   let best: {
-    outAt: number;
-    inAt: number;
+    timing: ReviewedBlendTiming;
     outBeat: number;
     inBeat: number;
     outPhrase: boolean;
@@ -93,10 +94,17 @@ export function compareBlend(
         (out.beat - firstOut) * 0.09 -
         (cue.beat - firstIn) * 0.08;
       if (score <= bestScore) continue;
+      const timing = reviewedTiming(
+        outgoing.track,
+        incoming.track,
+        out.beat,
+        cue.beat,
+        clock,
+      );
+      if (!timing) continue;
       bestScore = score;
       best = {
-        outAt: out.at,
-        inAt: cue.at,
+        timing,
         outBeat: out.beat,
         inBeat: cue.beat,
         outPhrase,
@@ -105,5 +113,7 @@ export function compareBlend(
       };
     }
   }
-  return best && { ...timing, ...best, outRate: rate, inRate: timing.rate };
+  if (!best) return null;
+  const { timing, ...evidence } = best;
+  return { ...timing, ...evidence };
 }

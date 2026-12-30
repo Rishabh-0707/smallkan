@@ -140,7 +140,8 @@ it("pairs phrase starts using both source envelopes and leaves room for an audib
   });
   const outgoing = makeSource("out", [24], (time) => (time < 12 ? 0.3 : 0.12));
   const incoming = makeSource("in", [8], (time) => (time < 4 ? 0 : 0.12));
-  expect(compareBlend(outgoing, incoming, 0, 1)).toMatchObject({
+  const clock = { rate: 1, followBpm: null };
+  expect(compareBlend(outgoing, incoming, 0, clock)).toMatchObject({
     outAt: 12,
     inAt: 4,
     outPhrase: true,
@@ -149,9 +150,9 @@ it("pairs phrase starts using both source envelopes and leaves room for an audib
     inRate: 1,
   });
   const moved = makeSource("other", [16], (time) => (time < 8 ? 0 : 0.12));
-  expect(compareBlend(outgoing, moved, 0, 1)?.inAt).toBe(8);
-  expect(compareBlend(outgoing, incoming, 31, 1)).toBeNull();
+  expect(compareBlend(outgoing, moved, 0, clock)?.inAt).toBe(8);
+  expect(compareBlend(outgoing, incoming, 31, clock)).toBeNull();
   expect(
-    compareBlend(outgoing, { ...incoming, rms: new Float32Array(400) }, 0, 1),
+    compareBlend(outgoing, { ...incoming, rms: new Float32Array(400) }, 0, clock),
   ).toBeNull();
 });

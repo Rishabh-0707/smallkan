@@ -1,4 +1,5 @@
-import { handoffPlan, handoffCurves, handoffCue, type ReviewedBlendTiming } from "./handoff";
+import { handoffPlan, handoffCurves, handoffCue } from "./handoff";
+import { alignReviewedRates, timeAtSourceOffset, type ReviewedBlendTiming } from "./reviewed-timing";
 import { detectPhraseBoundaries } from "./phrases";
 import { keyLockDelayFrames } from "./key-lock-timing";
 import { awaitAudioReady } from "./readiness";
@@ -336,6 +337,12 @@ class Channel {
   audiblePositionAt(time: number) {
     return this.positionAt(time - (this.keyLock ? this.keyLockDelay : 0));
   }
+  audibleTimeAt(offset: number) {
+    const points = this.ratePlan.length ? this.ratePlan : [
+      { time: this.started, offset: this.offset, rate: this.settings.rate },
+    ];
+    return timeAtSourceOffset(points, offset) + (this.keyLock ? this.keyLockDelay : 0);
+  }
   private positionAt(time: number) {
     const point = this.playing
       ? this.ratePlan.findLast((p) => p.time <= time)
@@ -408,6 +415,7 @@ class Channel {
   }
   pause() {
     this.offset = this.at;
+    if (this.followBpm === null) this.settings.rate = this.currentRate;
     this.retireKeyNode();
     this.ratePlan = [];
     this.scheduledUntil = 0;
@@ -419,7 +427,7 @@ class Channel {
       old.disconnect();
     }
   }
-  play(when = this.ctx.currentTime) {
+  play(when = this.ctx.currentTime, reviewedRates?: RatePoint[]) {
     if (this.playing || !this.buffer) return;
     if (this.offset >= this.buffer.duration - 0.001) this.offset = 0;
     const node = this.ctx.createBufferSource();
@@ -457,7 +465,7 @@ class Channel {
         );
       });
     } else node.connect(this.input);
-    this.ratePlan = [];
+    this.ratePlan = reviewedRates ?? [];
     this.scheduledUntil = 0;
     this.source = node;
     this.started = when;
@@ -481,7 +489,9 @@ class Channel {
         drain();
       }
     };
-    this.scheduleFollowing();
+    if (reviewedRates) {
+      for (const point of reviewedRates) this.setSourceRate(point.rate, point.time);
+    } else this.scheduleFollowing();
     node.start(this.started, this.offset);
   }
   seek(seconds: number) {
@@ -754,6 +764,7 @@ export class WebAudioEngine implements AudioEngine {
     started: boolean;
     initialCross: number;
     restoreIncoming: () => void;
+    releaseIncoming?: () => void;
     finish: () => void;
   } | null = null;
   handoffRemaining(from: DeckID) {
@@ -840,25 +851,25 @@ export class WebAudioEngine implements AudioEngine {
     const to = from === "A" ? "B" : "A";
     const out = this.channels[from], incoming = this.channels[to];
     const now = this.ctx.currentTime;
-    const { outAt, inAt, outRate, inRate, seconds } = timing;
+    const { outAt, inAt, clock } = timing;
     if (this.handoff || !out.playing || incoming.playing || out.loop || incoming.loop ||
         !out.buffer || !incoming.buffer || !incoming.track)
       throw Error("Play the reference deck with loops off and keep the incoming deck paused");
-    if (![outAt, inAt, outRate, inRate, seconds].every(Number.isFinite) ||
-        outRate <= 0 || Math.abs(out.currentRate - outRate) > 0.0001 ||
-        inRate < 0.75 || inRate > 1.25 || inAt < 0 || seconds <= 0 ||
-        inAt + seconds * inRate > incoming.buffer.duration)
+    const last = timing.checkpoints.at(-1)!;
+    if (out.followBpm !== clock.followBpm ||
+        (clock.followBpm === null && Math.abs(out.currentRate - clock.rate) > 0.0001) ||
+        inAt < 0 || last.inAt > incoming.buffer.duration || last.outAt > out.buffer.duration)
       throw Error("Refresh the blend plan for the current deck settings");
     const preroll = incoming.keyLock ? incoming.keyLockDelay : 0;
-    const referenceTime = now + (out.keyLock ? out.keyLockDelay : 0);
-    const start = referenceTime + (outAt - out.audiblePositionAt(referenceTime)) / outRate;
-    const end = start + seconds;
-    if (start < now + preroll + 0.15 || end > out.endTime)
+    const start = out.audibleTimeAt(outAt);
+    const end = out.audibleTimeAt(last.outAt);
+    if (start < now + preroll + 0.15 || end > out.endTime || end <= start)
       throw Error("The planned entry is no longer ahead. Refresh the plan.");
+    const rates = alignReviewedRates(timing, (at) => out.audibleTimeAt(at), preroll, this.ctx.sampleRate);
     const previous = { at: incoming.at, rate: incoming.settings.rate, follow: incoming.followBpm };
-    incoming.set("rate", inRate);
+    incoming.set("rate", rates[0].rate);
     incoming.seek(inAt);
-    incoming.play(start - preroll);
+    incoming.play(start - preroll, rates);
     this.armDeckHandoff({
       from, to, start, end, track: incoming.track, started: false, initialCross: this.cross,
       restoreIncoming: () => {
@@ -867,8 +878,13 @@ export class WebAudioEngine implements AudioEngine {
         incoming.followBpm = previous.follow;
         incoming.seek(previous.at);
       },
+      releaseIncoming: () => incoming.stopFollowing(),
       finish: () => {
         out.pause();
+        if (clock.followBpm !== null && incoming.track && canFollow(incoming.track, clock.followBpm)) {
+          incoming.followBpm = clock.followBpm;
+          incoming.scheduleFollowing();
+        }
         finish();
       },
     });
@@ -897,6 +913,7 @@ export class WebAudioEngine implements AudioEngine {
             : 0
           : clamp((now - h.start) / (h.end - h.start), 0, 1);
     if (now < h.start) h.restoreIncoming();
+    else h.releaseIncoming?.();
     for (const id of deckIDs)
       this.channels[id].cross.gain.cancelAndHoldAtTime(now);
     const finalCross = h.to === "A" ? 0 : 1;

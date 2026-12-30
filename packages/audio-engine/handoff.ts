@@ -64,14 +64,6 @@ export function handoffPlan(
   const duration = Math.min(seconds, Math.max(0, end - now - 0.1 - preroll));
   return { start: end - duration, end, duration };
 }
-export interface ReviewedBlendTiming {
-  outAt: number;
-  inAt: number;
-  outRate: number;
-  inRate: number;
-  seconds: number;
-}
-
 export function handoffCurves(from: "A" | "B", initialCross = from === "A" ? 0 : 1) {
   const a = new Float32Array(129),
     b = new Float32Array(129),

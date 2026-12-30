@@ -4,7 +4,12 @@ import {
   followPlan,
   linearFollowPlan,
 } from "../packages/audio-engine/follow";
-import { beatAt } from "../packages/audio-engine/grid";
+import { beatAt, timeAtBeat } from "../packages/audio-engine/grid";
+import {
+  alignReviewedRates,
+  reviewedTiming,
+  timeAtSourceOffset,
+} from "../packages/audio-engine/reviewed-timing";
 import type { Track } from "../packages/music-library/types";
 const track: Track = {
   id: "fixture",
@@ -66,4 +71,50 @@ describe("continuous master following", () => {
     expect(() => followPlan(track, 0, 0, 160, 20, null)).toThrow();
     expect(canFollow({ ...track, bpm: null }, 120)).toBe(false);
   });
+  it.each([null, 120])(
+    "aligns every beat through both tempo maps (follow master %s)",
+    (followBpm) => {
+      const incoming = {
+        ...track,
+        bpm: 110,
+        firstBeat: 0.3,
+        tempoChanges: [
+          { time: 1.8, bpm: 112 },
+          { time: 4.3, bpm: 115 },
+          { time: 7.4, bpm: 125 },
+        ],
+      };
+      const timing = reviewedTiming(track, incoming, 0, 0, {
+        rate: 1,
+        followBpm,
+      })!;
+      const reference =
+        followBpm === null
+          ? (at: number) => 10.001 + at
+          : (at: number) =>
+              timeAtSourceOffset(
+                linearFollowPlan(track, 0, 10.001, followBpm, 20, 48000),
+                at,
+              );
+      const preroll = 0.2;
+      const rates = alignReviewedRates(timing, reference, preroll, 48000);
+      expect(rates.length).toBeGreaterThanOrEqual(4);
+      expect(
+        followBpm === null ? timing.maxBpm - timing.minBpm : timing.maxBpm,
+      ).toBeCloseTo(followBpm === null ? 40 : 120);
+      for (let beat = 0; beat <= 16; beat++) {
+        const actual =
+          timeAtSourceOffset(rates, timeAtBeat(incoming, beat)) + preroll;
+        expect(
+          Math.abs(actual - reference(timeAtBeat(track, beat))),
+        ).toBeLessThan(128 / 48000);
+      }
+      expect(
+        reviewedTiming(track, { ...incoming, bpm: 225 }, 0, 0, {
+          rate: 1,
+          followBpm,
+        }),
+      ).toBeNull();
+    },
+  );
 });

@@ -96,6 +96,13 @@ if (import.meta.url === new URL(process.argv[1], "file:").href) {
       "PASS · stereo key-lock frequency and steady-state signal",
       JSON.stringify(result),
     );
+    await page.getByRole("button", { name: "Play Deck A", exact: true }).click();
+    await page.getByRole("button", { name: "Pause Deck A", exact: true }).click();
+    const reviewed = await page.evaluate(async () => {
+      const { verifyReviewedBlendAudio } = await import("/tests/reviewed-blend-audio.ts");
+      return verifyReviewedBlendAudio();
+    });
+    console.log("PASS · variable-tempo reviewed blend alignment and rendered key lock", JSON.stringify(reviewed));
   } finally {
     await browser?.close();
     await server.close();

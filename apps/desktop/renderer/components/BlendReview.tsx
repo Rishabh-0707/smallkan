@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { playBlendPreview } from "../../../../packages/audio-engine/blend-preview";
+import { registerKeyLock } from "../../../../packages/audio-engine/key-lock";
 import { timeLabel } from "../../../../packages/music-library/types";
 import {
   approveReviewedBlend,
@@ -47,12 +48,16 @@ export function BlendReview() {
     setPreviewing(true);
     try {
       await audio.resumeAudio();
+      if (draft.keyLocks.A || draft.keyLocks.B)
+        await registerKeyLock(audio.ctx);
       if (preview.current !== request) return;
       request.stop = playBlendPreview(
         audio.ctx,
         draft.from,
         draft.buffers,
+        draft.outTrack,
         draft.plan,
+        draft.keyLocks,
         draft.cross,
         () => {
           if (preview.current === request) {
@@ -60,6 +65,7 @@ export function BlendReview() {
             setPreviewing(false);
           }
         },
+        () => notify("Preview stopped because its key-lock processor failed."),
       );
     } catch (error) {
       if (preview.current !== request) return;
@@ -77,9 +83,9 @@ export function BlendReview() {
     return (
       <>
         <p>
-          Load two different tracks with steady tempos, known downbeats, and
-          enough audio for a four-bar blend. The matching speed must be within
-          ±25%.
+          Load two different tracks with known tempo grids and enough audio for
+          four bars. The playback rates must stay within ±25% throughout the
+          overlap.
         </p>
         <button onClick={refreshPlan}>Refresh blend plan</button>
       </>
@@ -88,6 +94,10 @@ export function BlendReview() {
   const { plan } = draft;
   const problem = reviewedBlendProblem(draft);
   const level = Math.round(plan.levelDifferenceDb);
+  const bpm =
+    plan.maxBpm - plan.minBpm < 0.05
+      ? plan.minBpm.toFixed(1)
+      : `${plan.minBpm.toFixed(1)}–${plan.maxBpm.toFixed(1)}`;
   const approve = () => {
     cancelPreview();
     setPreviewing(false);
@@ -126,30 +136,25 @@ export function BlendReview() {
         </div>
       </dl>
       <p>
-        {plan.bars} bars · {plan.seconds.toFixed(1)} seconds ·{" "}
-        {plan.bpm.toFixed(1)} BPM. During this overlap, the incoming source{" "}
+        {plan.bars} bars · {plan.seconds.toFixed(1)} seconds · {bpm} BPM. During
+        this overlap, the incoming source{" "}
         {level
           ? `is about ${Math.abs(level)} dB ${level > 0 ? "louder" : "quieter"}`
           : "is close in level"}
         .
       </p>
       <p className="hint">
-        Preview plays a dry blend on system output alongside any live audio.
-        Deck effects and key lock apply to the approved playback.
+        Both versions follow the tempo grids and use each deck’s key-lock
+        setting. The preview plays on system output alongside any live audio.
+        Mixer effects apply to the live blend.
       </p>
       {problem && <p className="hint">{problem}</p>}
       <div className="row blend-actions">
         <button onClick={() => void previewBlend()}>
           {previewing ? "Stop preview" : "Preview blend"}
         </button>
-        <button onClick={refreshPlan}>
-          Refresh blend plan
-        </button>
-        <button
-          className="primary"
-          disabled={!!problem}
-          onClick={approve}
-        >
+        <button onClick={refreshPlan}>Refresh blend plan</button>
+        <button className="primary" disabled={!!problem} onClick={approve}>
           Approve and schedule blend
         </button>
       </div>

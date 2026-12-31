@@ -1,20 +1,37 @@
+import type { MixAttempt } from "./mix-coach";
+
 export const coachPath = [
   { id: "beatmatch", title: "Beatmatching by ear", level: "Beginner" },
   { id: "phrase", title: "Phrase timing", level: "Intermediate" },
   { id: "eq", title: "EQ handoffs", level: "Advanced" },
+  { id: "final", title: "Final mix challenge", level: "Final challenge" },
 ] as const;
 export type CoachDrill = (typeof coachPath)[number]["id"];
+
+const bpmLimit = 0.6;
+const phaseLimit = 0.15;
 
 export interface DrillReport {
   passed: boolean;
   feedback: string[];
+  score?: number;
 }
 interface DrillRecord {
   attempts: number;
   passes: number;
   latest: DrillReport | null;
+  bestScore?: number;
 }
 export type DrillProgress = Record<CoachDrill, DrillRecord>;
+
+function validScore(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 3
+  );
+}
 
 export function readDrillProgress(value: unknown): DrillProgress {
   const input =
@@ -35,18 +52,54 @@ export function readDrillProgress(value: unknown): DrillProgress {
       report.feedback.every(
         (line) => typeof line === "string" && line.length <= 220,
       )
-        ? report
+        ? id !== "final"
+          ? { passed: report.passed, feedback: report.feedback }
+          : validScore(report.score)
+            ? {
+                passed: report.score === 3,
+                score: report.score,
+                feedback: report.feedback,
+              }
+            : null
         : null;
     return {
       attempts,
       passes: Math.min(attempts, count(record?.passes)),
       latest,
+      ...(id === "final" &&
+        attempts > 0 && {
+          bestScore: Math.max(
+            validScore(record?.bestScore) ? record.bestScore : 0,
+            latest?.score ?? 0,
+          ),
+        }),
     };
   };
   return {
     beatmatch: read("beatmatch"),
     phrase: read("phrase"),
     eq: read("eq"),
+    final: read("final"),
+  };
+}
+
+export function recordDrill(
+  progress: DrillProgress,
+  id: CoachDrill,
+  report: DrillReport,
+): DrillProgress {
+  const record = progress[id];
+  return {
+    ...progress,
+    [id]: {
+      attempts: Math.min(9999, record.attempts + 1),
+      passes: Math.min(9999, record.passes + Number(report.passed)),
+      latest: report,
+      ...(id === "final" &&
+        validScore(report.score) && {
+          bestScore: Math.max(record.bestScore ?? 0, report.score),
+        }),
+    },
   };
 }
 
@@ -72,21 +125,33 @@ export interface EqRun {
   incomingTrim: boolean;
   bassSwap: boolean;
 }
+interface FinalRun {
+  id: "final";
+  ear: EarRun;
+  beatmatch: DrillReport | null;
+  handoff: { target: PhraseTarget; evidence: EqRun } | null;
+}
 export type DrillRun =
   | EarRun
   | { id: "phrase"; target: PhraseTarget | null }
-  | { id: "eq"; evidence: EqRun | null };
+  | { id: "eq"; evidence: EqRun | null }
+  | FinalRun;
+
+function startEar(): EarRun {
+  return {
+    id: "beatmatch",
+    start: null,
+    manualTempo: false,
+    manualCue: false,
+    assisted: false,
+  };
+}
 
 export function startDrill(id: CoachDrill): DrillRun {
-  if (id === "beatmatch")
-    return {
-      id,
-      start: null,
-      manualTempo: false,
-      manualCue: false,
-      assisted: false,
-    };
+  if (id === "beatmatch") return startEar();
   if (id === "phrase") return { id, target: null };
+  if (id === "final")
+    return { id, ear: startEar(), beatmatch: null, handoff: null };
   return { id, evidence: null };
 }
 
@@ -99,16 +164,16 @@ export function reviewBeatmatch(
   const phase = Math.max(run.start.phaseGap, end.phaseGap);
   const manual = run.manualTempo && run.manualCue && !run.assisted;
   return {
-    passed: manual && bpm <= 0.6 && phase <= 0.15,
+    passed: manual && bpm <= bpmLimit && phase <= phaseLimit,
     feedback: [
       `Largest gap at the two checks: ${bpm.toFixed(1)} BPM and ${phase.toFixed(2)} beats.`,
       run.assisted
         ? "Sync or Follow master was used. Retry with Deck B’s tempo and cue controls."
         : !manual
           ? "Adjust Deck B’s tempo by hand and cue it on the beat."
-          : bpm > 0.6
+          : bpm > bpmLimit
             ? "Match the pace first. Listen for the kicks moving farther apart."
-            : phase > 0.15
+            : phase > phaseLimit
               ? "The tempos are close. Adjust where Deck B starts so the kicks land together."
               : "The kicks stayed close through a four-beat check.",
     ],
@@ -181,6 +246,43 @@ export function reviewEq(
       restored
         ? `Deck B’s lows were back near their starting level. Fade length: ${beats.toFixed(1)} beats.`
         : "Bring Deck B’s lows back near their starting level before completing the fade.",
+    ],
+  };
+}
+
+export function reviewFinal(
+  beatmatch: DrillReport,
+  target: PhraseTarget,
+  evidence: EqRun,
+  mix: MixAttempt,
+  inLow: number,
+): DrillReport {
+  const aligned = mix.bpmGap <= bpmLimit && mix.phaseGap <= phaseLimit;
+  const earPassed = beatmatch.passed && aligned;
+  const phrase = reviewPhrase(target, mix.startBeat, mix.lastBeat);
+  const eq = reviewEq(evidence, inLow, mix.lastBeat - mix.startBeat);
+  const score = Number(earPassed) + Number(phrase.passed) + Number(eq.passed);
+  return {
+    passed: score === 3,
+    score,
+    feedback: [
+      `Beatmatching · ${earPassed ? "Passed" : "Keep practicing"}. ${
+        beatmatch.passed
+          ? `Largest sampled gap during the fade was ${mix.bpmGap.toFixed(1)} BPM and ${mix.phaseGap.toFixed(2)} beats.${aligned ? "" : " Line up the kicks before opening the fader."}`
+          : beatmatch.feedback[1]
+      }`,
+      `Phrase timing · ${phrase.passed ? "Passed" : "Keep practicing"}. ${phrase.feedback[0]} The fade took ${(mix.lastBeat - mix.startBeat).toFixed(1)} beats. Aim to start within one beat and fade for at least four.`,
+      `EQ handoff · ${eq.passed ? "Passed" : "Keep practicing"}. ${
+        !evidence.incomingTrim
+          ? eq.feedback[0]
+          : !evidence.bassSwap
+            ? eq.feedback[1]
+            : !eq.passed && mix.lastBeat - mix.startBeat < 4
+              ? "Give the bass handoff at least four beats."
+              : eq.passed
+                ? eq.feedback[1]
+                : eq.feedback[2]
+      }`,
     ],
   };
 }

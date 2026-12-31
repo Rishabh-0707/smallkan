@@ -3,6 +3,7 @@ import { timeLabel } from "../../../../packages/music-library/types";
 import type {
   DrillRun,
   MatchSample,
+  PhraseTarget,
 } from "../../../../packages/intelligence/coach-drills";
 import {
   armCoachHandoff,
@@ -13,6 +14,32 @@ import {
   useStudio,
 } from "../studio";
 
+function PhraseMarker({
+  target,
+  beat,
+  start,
+}: {
+  target: PhraseTarget;
+  beat: number;
+  start?: number;
+}) {
+  const track = audio.channels.A.track;
+  const remaining = target.beat - beat;
+  return (
+    <small>
+      {target.estimated
+        ? "Estimated phrase marker"
+        : "16-beat practice grid marker"}{" "}
+      · {track && timeLabel(timeAtBeat(track, target.beat))} ·{" "}
+      {start !== undefined
+        ? `${Math.max(0, Math.floor(beat - start))} beats into the fade`
+        : remaining < -1
+          ? "Marker passed"
+          : `${Math.max(0, Math.ceil(remaining))} beats away`}
+    </small>
+  );
+}
+
 export function CoachDrillStep({
   drill,
   match,
@@ -22,18 +49,25 @@ export function CoachDrillStep({
 }) {
   const level = useStudio((s) => s.level);
   const attempt = useStudio((s) => s.coachAttempt);
-  if (drill.id === "beatmatch") {
-    const remaining = drill.start
-      ? Math.max(0, Math.ceil(4 - (match.beat - drill.start.beat)))
+  const ear =
+    drill.id === "beatmatch"
+      ? drill
+      : drill.id === "final" && !drill.beatmatch
+        ? drill.ear
+        : null;
+  if (ear) {
+    const remaining = ear.start
+      ? Math.max(0, Math.ceil(4 - (match.beat - ear.start.beat)))
       : 0;
     return (
       <>
+        {drill.id === "final" && <b>1 of 2 · Beatmatch by ear</b>}
         <p>
           Bring the fader toward the center at practice volume. Adjust Deck B’s
           tempo until the kicks stop drifting, then cue it so the kicks land
           together.
         </p>
-        {drill.assisted || audio.channels.B.followBpm !== null ? (
+        {ear.assisted || audio.channels.B.followBpm !== null ? (
           <small>
             Sync or Follow master affects this attempt. Switch off Deck B’s
             Follow master and retry for a by-ear pass.
@@ -56,7 +90,7 @@ export function CoachDrillStep({
             </button>
           ) : null}
           <button disabled={remaining > 0} onClick={checkCoachBeatmatch}>
-            {drill.start
+            {ear.start
               ? remaining
                 ? `Listen for ${remaining} more beats`
                 : "Review beatmatch"
@@ -68,11 +102,6 @@ export function CoachDrillStep({
   }
   if (drill.id === "phrase") {
     const target = drill.target;
-    const remaining = target ? target.beat - match.beat : null;
-    const timestamp =
-      target && audio.channels.A.track
-        ? timeLabel(timeAtBeat(audio.channels.A.track, target.beat))
-        : null;
     return (
       <>
         <p>
@@ -80,17 +109,11 @@ export function CoachDrillStep({
           downbeat. Leave at least four beats before you finish at B.
         </p>
         {target && (
-          <small>
-            {target.estimated
-              ? "Estimated phrase marker"
-              : "16-beat practice grid marker"}{" "}
-            · {timestamp} ·{" "}
-            {attempt
-              ? `${Math.max(0, Math.floor(match.beat - attempt.startBeat))} beats into the fade`
-              : remaining !== null && remaining < -1
-                ? "Marker passed"
-                : `${Math.max(0, Math.ceil(remaining ?? 0))} beats away`}
-          </small>
+          <PhraseMarker
+            target={target}
+            beat={match.beat}
+            start={attempt?.startBeat}
+          />
         )}
         <div className="recommend-actions">
           {!attempt && (
@@ -105,6 +128,55 @@ export function CoachDrillStep({
       </>
     );
   }
+  if (drill.id === "final") {
+    const handoff = drill.handoff;
+    return (
+      <>
+        <b>2 of 2 · Mix on the phrase and swap the bass</b>
+        {drill.beatmatch && (
+          <small>
+            {drill.beatmatch.feedback[1]} You can finish the mix to get feedback
+            on all three skills.
+          </small>
+        )}
+        <p>
+          Open the fader at the marker and give the fade at least four beats.
+          Cut Deck B’s lows by at least 4 dB before halfway. Then lower Deck A’s
+          lows by at least 4 dB and restore B’s before you finish the fade.
+        </p>
+        {handoff && (
+          <>
+            <PhraseMarker
+              target={handoff.target}
+              beat={match.beat}
+              start={attempt?.startBeat}
+            />
+            <small>
+              Starting lows · A {handoff.evidence.outBase.toFixed(0)} dB · B{" "}
+              {handoff.evidence.inBase.toFixed(0)} dB
+            </small>
+            <small>
+              {handoff.evidence.bassSwap
+                ? "Bass handoff observed. Finish the fade to B."
+                : handoff.evidence.incomingTrim
+                  ? "Incoming bass cut observed. Swap the bass in the second half."
+                  : "Waiting for the incoming bass cut."}
+            </small>
+          </>
+        )}
+        {!attempt && (
+          <div className="recommend-actions">
+            <button onClick={armCoachHandoff}>
+              {handoff
+                ? "Reset marker and EQ baseline"
+                : "Set phrase target and capture EQ"}
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+  if (drill.id !== "eq") return null;
   const setup = drill.evidence;
   return (
     <>

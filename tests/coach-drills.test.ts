@@ -3,8 +3,10 @@ import {
   choosePhraseTarget,
   observeEq,
   readDrillProgress,
+  recordDrill,
   reviewBeatmatch,
   reviewEq,
+  reviewFinal,
   reviewPhrase,
 } from "../packages/intelligence/coach-drills";
 
@@ -69,4 +71,52 @@ it("restores per-drill progress and bounds malformed saved data", () => {
   expect(progress.beatmatch).toEqual(saved.beatmatch);
   expect(progress.phrase).toEqual({ attempts: 1, passes: 1, latest: null });
   expect(progress.eq).toEqual({ attempts: 0, passes: 0, latest: null });
+  expect(progress.final).toEqual({ attempts: 0, passes: 0, latest: null });
+});
+
+it("scores each skill from the same mix and keeps the best score across reloads", () => {
+  const ear = {
+    passed: true,
+    feedback: ["Measured gap", "The kicks stayed close."],
+  };
+  const target = { beat: 24, estimated: true };
+  const eq = { outBase: 0, inBase: 0, incomingTrim: true, bassSwap: true };
+  const mix = {
+    startBeat: 24.5,
+    lastBeat: 29,
+    bpmGap: 0.2,
+    phaseGap: 0.1,
+    phrase: true,
+    bassCut: true,
+  };
+  const full = reviewFinal(ear, target, eq, mix, 0);
+  expect(full).toMatchObject({ score: 3, passed: true });
+
+  const drifted = reviewFinal(ear, target, eq, { ...mix, phaseGap: 0.18 }, 0);
+  expect(drifted).toMatchObject({ score: 2, passed: false });
+  expect(drifted.feedback[0]).toContain("0.18 beats");
+  expect(reviewFinal({ ...ear, passed: false }, target, eq, mix, 0).score).toBe(
+    2,
+  );
+  expect(reviewFinal(ear, { ...target, beat: 22 }, eq, mix, 0).score).toBe(2);
+  expect(reviewFinal(ear, target, eq, mix, -4).score).toBe(2);
+  expect(reviewFinal(ear, target, eq, { ...mix, lastBeat: 26 }, 0).score).toBe(
+    1,
+  );
+
+  let progress = recordDrill(readDrillProgress(null), "final", full);
+  progress = recordDrill(progress, "final", drifted);
+  expect(readDrillProgress(JSON.parse(JSON.stringify(progress))).final).toEqual(
+    {
+      bestScore: 3,
+      attempts: 2,
+      passes: 1,
+      latest: drifted,
+    },
+  );
+  expect(
+    readDrillProgress({
+      final: { attempts: 1, bestScore: -1, latest: { ...full, score: 8 } },
+    }).final,
+  ).toMatchObject({ bestScore: 0, latest: null });
 });

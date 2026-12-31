@@ -22,6 +22,7 @@ export function MixCoach() {
   const { A, B } = audio.channels;
   const guided = s.coachMode === "guided";
   const activeDrill = coachPath.find(({ id }) => id === s.coachMode);
+  const final = s.coachDrill?.id === "final" ? s.coachDrill : null;
   const result = s.coachResult;
   const match = s.coachMode ? coachMatch() : null;
   const matched =
@@ -66,7 +67,16 @@ export function MixCoach() {
     const next = coachPath.find(({ id }) => s.coachProgress[id].passes === 0);
     step = (
       <>
-        <b>{s.coachReport.passed ? "Drill passed" : "Try another pass"}</b>
+        <b>
+          {s.coachReport.score === undefined
+            ? s.coachReport.passed
+              ? "Drill passed"
+              : "Try another pass"
+            : `Final challenge score · ${s.coachReport.score} / 3`}
+        </b>
+        {s.coachReport.score !== undefined && (
+          <small>Personal best · {s.coachProgress.final.bestScore} / 3</small>
+        )}
         <ul className="coach-feedback">
           {s.coachReport.feedback.map((line) => (
             <li key={line}>{line}</li>
@@ -74,7 +84,7 @@ export function MixCoach() {
         </ul>
         <div className="recommend-actions">
           <button onClick={() => setCoachMode(activeDrill.id)}>
-            Repeat drill
+            {final ? "Repeat challenge" : "Repeat drill"}
           </button>
           {s.coachReport.passed && next && (
             <button onClick={() => setCoachMode(next.id)}>
@@ -167,7 +177,8 @@ export function MixCoach() {
   } else if (
     !s.coachAttempt &&
     audio.cross > 0.1 &&
-    s.coachMode !== "beatmatch"
+    s.coachMode !== "beatmatch" &&
+    (!final || final.beatmatch)
   ) {
     step = (
       <>
@@ -290,6 +301,12 @@ export function MixCoach() {
         )}
       </div>
       {activeDrill && <b>{activeDrill.title}</b>}
+      {final && !s.coachReport && (
+        <small>
+          Earn one point per skill in a single mix. Use manual tempo and cue
+          controls.
+        </small>
+      )}
       {step}
       {!s.coachMode && (
         <ol className="coach-path" aria-label="DJ Coach practice path">
@@ -300,15 +317,20 @@ export function MixCoach() {
                 <button onClick={() => setCoachMode(id)}>{title}</button>
                 <small>
                   {level} ·{" "}
-                  {progress.passes
-                    ? `${progress.passes} passed`
-                    : progress.attempts
-                      ? "In progress"
-                      : "Ready"}
+                  {id === "final" && progress.bestScore !== undefined
+                    ? `Best ${progress.bestScore} / 3 · ${progress.attempts} ${progress.attempts === 1 ? "attempt" : "attempts"}`
+                    : progress.passes
+                      ? `${progress.passes} passed`
+                      : progress.attempts
+                        ? "In progress"
+                        : "Ready"}
                 </small>
                 {progress.latest && (
                   <details>
                     <summary>Last review</summary>
+                    {progress.latest.score !== undefined && (
+                      <small>Latest score · {progress.latest.score} / 3</small>
+                    )}
                     <ul className="coach-feedback">
                       {progress.latest.feedback.map((line) => (
                         <li key={line}>{line}</li>

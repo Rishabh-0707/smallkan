@@ -60,8 +60,8 @@ import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
 import {
-  choosePhraseTarget, observeEq, readDrillProgress, reviewBeatmatch, reviewEq, reviewPhrase, startDrill,
-  type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun,
+  choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
+  type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun, type EqRun,
 } from "../../../packages/intelligence/coach-drills";
 export const audio = new WebAudioEngine();
 export type View =
@@ -417,6 +417,7 @@ export async function loadDeck(
   cancelFade();
   try {
     if (await audio.load(id, t, () => bytesFor(t), accept)) {
+      resetCoachAttempt(true);
       const ch = audio.channels[id];
       const cues = readSaved<(number | null)[]>("cues." + t.id, []);
       if (cues.length === 4) ch.cues = cues;
@@ -688,16 +689,20 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 export function setCoachMode(coachMode: CoachMode | null) {
-  const coachDrill = coachMode === "beatmatch" || coachMode === "phrase" || coachMode === "eq"
+  const coachDrill = coachMode && coachMode !== "guided" && coachMode !== "ear"
     ? startDrill(coachMode) : null;
   patch({ coachMode, coachDrill, coachAttempt: null, coachResult: null, coachReport: null });
 }
 
-function resetCoachAttempt() {
+function resetCoachAttempt(trackChanged = false) {
   const { coachAttempt, coachDrill: drill, coachReport } = state();
   if (coachReport) return;
   if (drill?.id === "beatmatch" && drill.start) {
     patch({ coachAttempt: null, coachDrill: { ...drill, start: null } });
+  } else if (drill?.id === "final" && (trackChanged || drill.ear.start || drill.beatmatch)) {
+    patch({ coachAttempt: null, coachDrill: trackChanged ? startDrill("final") : {
+      ...drill, ear: { ...drill.ear, start: null }, beatmatch: null, handoff: null,
+    } });
   } else if ((drill?.id === "phrase" && drill.target) || (drill?.id === "eq" && drill.evidence)) {
     patch({ coachAttempt: null, coachDrill: startDrill(drill.id) });
   } else if (coachAttempt) patch({ coachAttempt: null });
@@ -716,56 +721,58 @@ export function coachMatch() {
 
 function markEarWork(action: "manualTempo" | "manualCue" | "assisted") {
   const { coachDrill: drill, coachReport } = state();
-  if (drill?.id === "beatmatch" && !coachReport && !drill[action])
+  if (coachReport) return;
+  if (drill?.id === "beatmatch" && !drill[action])
     patch({ coachDrill: { ...drill, [action]: true } });
+  if (drill?.id === "final" && !drill.ear[action])
+    patch({ coachDrill: { ...drill, ear: { ...drill.ear, [action]: true } } });
 }
 
 function saveDrillReport(id: CoachDrill, coachReport: DrillReport) {
-  const old = state().coachProgress;
-  const record = old[id];
-  const coachProgress = {
-    ...old,
-    [id]: {
-      attempts: Math.min(9999, record.attempts + 1),
-      passes: Math.min(9999, record.passes + Number(coachReport.passed)),
-      latest: coachReport,
-    },
-  };
+  const coachProgress = recordDrill(state().coachProgress, id, coachReport);
   patch({ coachProgress, coachReport, coachAttempt: null });
   save("coachPath", coachProgress);
 }
 
 export function checkCoachBeatmatch() {
   const { coachDrill: drill, coachReport, autoQueue, transitioning } = state();
-  if (drill?.id !== "beatmatch" || coachReport || autoQueue || transitioning) return;
+  if (!drill || (drill.id !== "beatmatch" && (drill.id !== "final" || drill.beatmatch)) ||
+      coachReport || autoQueue || transitioning) return;
   const sample = coachMatch();
   if (!sample) return;
-  const run: EarRun = { ...drill, assisted: drill.assisted || audio.channels.B.followBpm !== null };
-  if (!run.start) patch({ coachDrill: { ...run, start: sample } });
-  else {
-    const outcome = reviewBeatmatch(run, sample);
-    if (outcome) saveDrillReport("beatmatch", outcome);
+  const ear = drill.id === "final" ? drill.ear : drill;
+  const run: EarRun = { ...ear, assisted: ear.assisted || audio.channels.B.followBpm !== null };
+  if (!run.start) {
+    const started = { ...run, start: sample };
+    patch({ coachDrill: drill.id === "final" ? { ...drill, ear: started } : started });
+    return;
+  }
+  const outcome = reviewBeatmatch(run, sample);
+  if (outcome) {
+    if (drill.id === "final") patch({ coachDrill: { ...drill, ear: run, beatmatch: outcome } });
+    else saveDrillReport("beatmatch", outcome);
   }
 }
 
 export function armCoachHandoff() {
   const { coachDrill: drill, coachReport, autoQueue, transitioning } = state();
-  if (!drill || drill.id === "beatmatch" || coachReport || autoQueue || transitioning || audio.cross > 0.1) return;
+  if (!drill || drill.id === "beatmatch" || (drill.id === "final" && !drill.beatmatch) ||
+      coachReport || autoQueue || transitioning || audio.cross > 0.1) return;
   const match = coachMatch();
   const { A, B } = audio.channels;
   if (!match || !A.track || !A.buffer) return;
-  if (drill.id === "phrase") {
-    const target = choosePhraseTarget(match.beat, beatAt(A.track, A.buffer.duration), audio.deckPhraseBeats("A"));
-    if (!target) return notify("There is no marker ahead with a full bar left. Rewind Deck A and try again.");
-    patch({ coachAttempt: null, coachDrill: { id: "phrase", target } });
-  } else {
-    if (Math.min(A.settings.low, B.settings.low) - bounds.low[0] < 4)
-      return notify("Raise the decks’ low EQ settings before starting, so each has room for a 4 dB cut.");
-    patch({ coachAttempt: null, coachDrill: {
-      id: "eq",
-      evidence: { outBase: A.settings.low, inBase: B.settings.low, incomingTrim: false, bassSwap: false },
-    } });
+  const evidence = { outBase: A.settings.low, inBase: B.settings.low, incomingTrim: false, bassSwap: false };
+  if (drill.id !== "phrase" && Math.min(evidence.outBase, evidence.inBase) - bounds.low[0] < 4)
+    return notify("Raise the decks’ low EQ settings before starting, so each has room for a 4 dB cut.");
+  if (drill.id === "eq") {
+    patch({ coachAttempt: null, coachDrill: { id: "eq", evidence } });
+    return;
   }
+  const target = choosePhraseTarget(match.beat, beatAt(A.track, A.buffer.duration), audio.deckPhraseBeats("A"));
+  if (!target) return notify("There is no marker ahead with a full bar left. Rewind Deck A and try again.");
+  patch({ coachAttempt: null, coachDrill: drill.id === "final"
+    ? { ...drill, handoff: { target, evidence } }
+    : { id: "phrase", target } });
 }
 
 function coachFader(previousCross: number) {
@@ -773,7 +780,8 @@ function coachFader(previousCross: number) {
   const drill = s.coachDrill;
   if (!s.coachMode || s.coachResult || s.coachReport || s.autoQueue || s.transitioning ||
       drill?.id === "beatmatch" || (drill?.id === "phrase" && !drill.target) ||
-      (drill?.id === "eq" && !drill.evidence)) return;
+      (drill?.id === "eq" && !drill.evidence) ||
+      (drill?.id === "final" && (!drill.handoff || !drill.beatmatch))) return;
   const match = coachMatch();
   if (!match) return resetCoachAttempt();
   const markers = audio.deckPhraseBeats("A");
@@ -783,12 +791,19 @@ function coachFader(previousCross: number) {
     phrase: markers.length ? markers.some((beat) => Math.abs(beat - match.beat) <= 1) : null,
     bassCut: Math.min(A.settings.low, B.settings.low) <= -4,
   });
-  if (drill?.id === "phrase" && drill.target && result) {
+  const updateEq = (evidence: EqRun) =>
+    audio.cross <= 0.1 && s.coachAttempt
+      ? { ...evidence, incomingTrim: false, bassSwap: false }
+      : observeEq(evidence, audio.cross, A.settings.low, B.settings.low);
+  if (drill?.id === "final" && drill.handoff && drill.beatmatch) {
+    const { target } = drill.handoff;
+    const evidence = updateEq(drill.handoff.evidence);
+    if (result) saveDrillReport("final", reviewFinal(drill.beatmatch, target, evidence, result, B.settings.low));
+    else patch({ coachAttempt: attempt, coachDrill: { ...drill, handoff: { target, evidence } } });
+  } else if (drill?.id === "phrase" && drill.target && result) {
     saveDrillReport("phrase", reviewPhrase(drill.target, result.startBeat, result.lastBeat));
   } else if (drill?.id === "eq" && drill.evidence) {
-    const evidence = audio.cross <= 0.1 && s.coachAttempt
-      ? { ...drill.evidence, incomingTrim: false, bassSwap: false }
-      : observeEq(drill.evidence, audio.cross, A.settings.low, B.settings.low);
+    const evidence = updateEq(drill.evidence);
     if (result) saveDrillReport("eq", reviewEq(evidence, B.settings.low, result.lastBeat - result.startBeat));
     else patch({ coachAttempt: attempt, coachDrill: { ...drill, evidence } });
   } else if (result) {
@@ -1073,7 +1088,7 @@ export async function applyTransition() {
   if (!plan) return notify("These tempos exceed the sync range.");
   resetCoachAttempt();
   cancelFade();
-  audio.sync("B");
+  if (audio.sync("B") && state().coachMode === "final") markEarWork("assisted");
   if (!b.playing) await audio.toggle("B");
   patch({ dialog: null, transitioning: true });
   const start = audio.ctx.currentTime,

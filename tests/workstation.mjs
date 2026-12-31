@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { exercise } from "./flows.mjs";
 import { verifyBlendClashes } from "./blend-clash-flow.mjs";
-import { verifyCoachDrills } from "./coach-drill-flow.mjs";
+import { verifyCoachDrills, verifyCoachFinal } from "./coach-drill-flow.mjs";
 const dir = resolve("dist");
 const mime = {
   ".html": "text/html",
@@ -138,6 +138,7 @@ try {
   await coachPage.close();
   console.log("PASS · DJ Coach guides real actions, reviews a rushed blend, and preserves rehearsal history.");
   await verifyCoachDrills(browser, origin);
+  await verifyCoachFinal(browser, origin);
   const reviewPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   await reviewPage.route("**/practice/catalog.json", async (route) => {
     const tracks = await (await route.fetch()).json();

@@ -1,5 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { coachPath } from "../../../../packages/intelligence/coach-drills";
+import {
+  coachPath,
+  finalHistoryLimit,
+  recommendFinalDrill,
+} from "../../../../packages/intelligence/coach-drills";
 import { CoachDrillStep } from "./CoachDrillStep";
 import {
   audio,
@@ -15,6 +19,10 @@ import {
 
 const allowedBpmGap = 0.6;
 const allowedPhaseGap = 0.15;
+const scoreDate = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 export function MixCoach() {
   const s = useStudio();
@@ -24,6 +32,9 @@ export function MixCoach() {
   const activeDrill = coachPath.find(({ id }) => id === s.coachMode);
   const final = s.coachDrill?.id === "final" ? s.coachDrill : null;
   const result = s.coachResult;
+  const history = s.coachProgress.final.history;
+  const showScores = !s.coachMode || (final && s.coachReport);
+  const recommendation = showScores ? recommendFinalDrill(history) : null;
   const match = s.coachMode ? coachMatch() : null;
   const matched =
     match && match.bpmGap <= allowedBpmGap && match.phaseGap <= allowedPhaseGap;
@@ -86,7 +97,7 @@ export function MixCoach() {
           <button onClick={() => setCoachMode(activeDrill.id)}>
             {final ? "Repeat challenge" : "Repeat drill"}
           </button>
-          {s.coachReport.passed && next && (
+          {s.coachReport.passed && next && !recommendation && (
             <button onClick={() => setCoachMode(next.id)}>
               Next: {next.title}
             </button>
@@ -308,6 +319,53 @@ export function MixCoach() {
         </small>
       )}
       {step}
+      {recommendation && (
+        <div className="coach-history">
+          <b>Recommended drill</b>
+          <small>
+            You missed this skill in {recommendation.misses} of{" "}
+            {recommendation.attempts} scored{" "}
+            {recommendation.attempts === 1 ? "mix" : "mixes"}.
+          </small>
+          <div className="recommend-actions">
+            <button onClick={() => setCoachMode(recommendation.drill.id)}>
+              Practice {recommendation.drill.title}
+            </button>
+          </div>
+        </div>
+      )}
+      {showScores && history.length > 0 && (
+        <details className="coach-history">
+          <summary>Score history</summary>
+          <small>Up to {finalHistoryLimit} final mixes, newest first.</small>
+          <ol className="coach-feedback" aria-label="Final challenge scores">
+            {history.map(({ completedAt, score, skills }, index) => (
+              <li key={index}>
+                <b>{score} / 3</b>
+                {" · "}
+                {completedAt === null ? (
+                  "Earlier attempt"
+                ) : (
+                  <time dateTime={new Date(completedAt).toISOString()}>
+                    {scoreDate.format(completedAt)}
+                  </time>
+                )}
+                {skills && (
+                  <ul className="coach-score-skills">
+                    {coachPath.map(({ id, title }) =>
+                      id === "final" ? null : (
+                        <li key={id}>
+                          {title} · {skills[id] ? "Passed" : "Missed"}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       {!s.coachMode && (
         <ol className="coach-path" aria-label="DJ Coach practice path">
           {coachPath.map(({ id, title, level }) => {

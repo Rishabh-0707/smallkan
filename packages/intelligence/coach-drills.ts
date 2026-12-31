@@ -7,14 +7,24 @@ export const coachPath = [
   { id: "final", title: "Final mix challenge", level: "Final challenge" },
 ] as const;
 export type CoachDrill = (typeof coachPath)[number]["id"];
+type FinalSkill = Exclude<CoachDrill, "final">;
+type FinalSkills = Record<FinalSkill, boolean>;
+interface FinalScore {
+  completedAt: number | null;
+  score: number;
+  skills: FinalSkills | null;
+}
 
 const bpmLimit = 0.6;
 const phaseLimit = 0.15;
+export const finalHistoryLimit = 20;
+const finalSkills = coachPath.filter((drill) => drill.id !== "final");
 
 export interface DrillReport {
   passed: boolean;
   feedback: string[];
   score?: number;
+  skills?: FinalSkills;
 }
 interface DrillRecord {
   attempts: number;
@@ -22,7 +32,9 @@ interface DrillRecord {
   latest: DrillReport | null;
   bestScore?: number;
 }
-export type DrillProgress = Record<CoachDrill, DrillRecord>;
+export type DrillProgress = Record<FinalSkill, DrillRecord> & {
+  final: DrillRecord & { history: FinalScore[] };
+};
 
 function validScore(value: unknown): value is number {
   return (
@@ -30,6 +42,35 @@ function validScore(value: unknown): value is number {
     Number.isInteger(value) &&
     value >= 0 &&
     value <= 3
+  );
+}
+
+function readSkills(value: unknown, score: number): FinalSkills | null {
+  if (!value || typeof value !== "object") return null;
+  const { beatmatch, phrase, eq } = value as Partial<FinalSkills>;
+  return typeof beatmatch === "boolean" &&
+    typeof phrase === "boolean" &&
+    typeof eq === "boolean" &&
+    Number(beatmatch) + Number(phrase) + Number(eq) === score
+    ? { beatmatch, phrase, eq }
+    : null;
+}
+
+function legacySkills(report: DrillReport, score: number): FinalSkills | null {
+  // Older reports stored the outcome in these three fixed feedback prefixes.
+  const read = (index: number, skill: string) => {
+    const line = report.feedback[index];
+    if (line?.startsWith(`${skill} · Passed. `)) return true;
+    if (line?.startsWith(`${skill} · Keep practicing. `)) return false;
+    return undefined;
+  };
+  return readSkills(
+    {
+      beatmatch: read(0, "Beatmatching"),
+      phrase: read(1, "Phrase timing"),
+      eq: read(2, "EQ handoff"),
+    },
+    score,
   );
 }
 
@@ -44,7 +85,10 @@ export function readDrillProgress(value: unknown): DrillProgress {
     const record = input[id];
     const attempts = count(record?.attempts);
     const report = record?.latest;
-    const latest =
+    const skills = validScore(report?.score)
+      ? readSkills(report?.skills, report.score)
+      : null;
+    const latest: DrillReport | null =
       report &&
       typeof report.passed === "boolean" &&
       Array.isArray(report.feedback) &&
@@ -59,6 +103,7 @@ export function readDrillProgress(value: unknown): DrillProgress {
                 passed: report.score === 3,
                 score: report.score,
                 feedback: report.feedback,
+                ...(skills && { skills }),
               }
             : null
         : null;
@@ -75,11 +120,42 @@ export function readDrillProgress(value: unknown): DrillProgress {
         }),
     };
   };
+  const final = read("final");
+  const stored = input.final?.history;
+  const history: FinalScore[] = Array.isArray(stored)
+    ? stored
+        .slice(0, Math.min(final.attempts, finalHistoryLimit))
+        .flatMap((entry) => {
+          if (!validScore(entry?.score)) return [];
+          const completedAt = entry.completedAt;
+          return [
+            {
+              completedAt:
+                typeof completedAt === "number" &&
+                Number.isSafeInteger(completedAt) &&
+                completedAt > 0 &&
+                completedAt <= 8.64e15
+                  ? completedAt
+                  : null,
+              score: entry.score,
+              skills: readSkills(entry.skills, entry.score),
+            },
+          ];
+        })
+    : [];
+  const score = final.latest?.score;
+  if (!history.length && final.attempts && final.latest && validScore(score)) {
+    history.push({
+      completedAt: null,
+      score,
+      skills: final.latest.skills ?? legacySkills(final.latest, score),
+    });
+  }
   return {
     beatmatch: read("beatmatch"),
     phrase: read("phrase"),
     eq: read("eq"),
-    final: read("final"),
+    final: { ...final, history },
   };
 }
 
@@ -87,20 +163,55 @@ export function recordDrill(
   progress: DrillProgress,
   id: CoachDrill,
   report: DrillReport,
+  completedAt = Date.now(),
 ): DrillProgress {
   const record = progress[id];
+  const updated = {
+    attempts: Math.min(9999, record.attempts + 1),
+    passes: Math.min(9999, record.passes + Number(report.passed)),
+    latest: report,
+  };
+  if (id !== "final") return { ...progress, [id]: updated };
+  if (!validScore(report.score)) return progress;
   return {
     ...progress,
-    [id]: {
-      attempts: Math.min(9999, record.attempts + 1),
-      passes: Math.min(9999, record.passes + Number(report.passed)),
-      latest: report,
-      ...(id === "final" &&
-        validScore(report.score) && {
-          bestScore: Math.max(record.bestScore ?? 0, report.score),
-        }),
+    final: {
+      ...updated,
+      bestScore: Math.max(progress.final.bestScore ?? 0, report.score),
+      history: [
+        {
+          completedAt,
+          score: report.score,
+          skills: readSkills(report.skills, report.score),
+        },
+        ...progress.final.history.slice(0, finalHistoryLimit - 1),
+      ],
     },
   };
+}
+
+export function recommendFinalDrill(history: readonly FinalScore[]) {
+  const rated = history.flatMap(({ skills }) => (skills ? [skills] : []));
+  let recommendation: {
+    drill: (typeof finalSkills)[number];
+    misses: number;
+    attempts: number;
+    latestMiss: number;
+  } | null = null;
+  for (const drill of finalSkills) {
+    const misses = rated.filter((skills) => !skills[drill.id]).length;
+    if (misses === 0) continue;
+    const latestMiss = rated.findIndex((skills) => !skills[drill.id]);
+    if (
+      !recommendation ||
+      misses > recommendation.misses ||
+      (misses === recommendation.misses &&
+        latestMiss < recommendation.latestMiss)
+    ) {
+      recommendation = { drill, misses, attempts: rated.length, latestMiss };
+    }
+  }
+  return recommendation;
 }
 
 export interface MatchSample {
@@ -265,6 +376,7 @@ export function reviewFinal(
   return {
     passed: score === 3,
     score,
+    skills: { beatmatch: earPassed, phrase: phrase.passed, eq: eq.passed },
     feedback: [
       `Beatmatching · ${earPassed ? "Passed" : "Keep practicing"}. ${
         beatmatch.passed

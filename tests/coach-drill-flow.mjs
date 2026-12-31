@@ -103,74 +103,113 @@ export async function verifyCoachFinal(browser, url) {
     const fader = page.getByLabel("Crossfader", { exact: true });
     const inLow = page.getByLabel("Deck B low", { exact: true });
 
-    await button("Final mix challenge").click();
-    for (const [deck, name] of [
-      ["A", "Start the first deck"],
-      ["B", "Start the incoming deck"],
-    ]) {
-      await button(name).click();
+    async function mix(withEq) {
+      await button("Final mix challenge").click();
+      for (const [deck, name] of [
+        ["A", "Start the first deck"],
+        ["B", "Start the incoming deck"],
+      ]) {
+        await button(name).click();
+        await page
+          .getByRole("button", { name: `Pause Deck ${deck}`, exact: true })
+          .waitFor();
+      }
+      if (await button("Show tempo controls").isVisible())
+        await button("Show tempo controls").click();
+      if (await button("Hear both decks").isVisible())
+        await button("Hear both decks").click();
+      const tempo = page.getByLabel("Tempo Deck B", { exact: true });
+      for (let step = 0; step < 16; step++) await tempo.press("ArrowRight");
+      assert.equal(Number(await tempo.inputValue()), 1.016);
+      // Match the fixtures (A at 124 BPM, B at 122 BPM) through the regular seek UI.
       await page
-        .getByRole("button", { name: `Pause Deck ${deck}`, exact: true })
+        .getByLabel("Seek Deck B", { exact: true })
+        .evaluate((input) => {
+          const a = document.querySelector('[aria-label="Seek Deck A"]');
+          const setValue = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value",
+          ).set;
+          setValue.call(input, String((Number(a.value) * 124) / 122));
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      await button("Start four-beat check").click();
+      await button("Review beatmatch").click();
+      await button("Set crossfader to A").click();
+      await button("Set phrase target and capture EQ").click();
+      await coach.getByText(/The kicks stayed close/).waitFor();
+      if (withEq) await inLow.press("Home");
+      await fader.scrollIntoViewIfNeeded();
+      await coach.getByText(/· [01] beats away/).waitFor();
+      await moveFader(fader, 0.35);
+      if (withEq) {
+        await coach.getByText(/Incoming bass cut observed/).waitFor();
+        await moveFader(fader, 0.67);
+        await page.getByLabel("Deck A low", { exact: true }).press("Home");
+        await inLow.press("End");
+        for (let db = 0; db < 12; db++) await inLow.press("ArrowLeft");
+        await coach.getByText(/Bass handoff observed/).waitFor();
+      }
+      await coach
+        .getByText(/· (?:[5-9]|[1-9][0-9]+) beats into the fade/)
+        .waitFor();
+      await fader.press("End");
+      for (const label of withEq
+        ? ["Beatmatching", "Phrase timing", "EQ handoff"]
+        : ["Beatmatching", "Phrase timing"])
+        await coach.getByText(`${label} · Passed.`, { exact: false }).waitFor();
+      await coach
+        .getByText(`Final challenge score · ${withEq ? 3 : 2} / 3`, {
+          exact: true,
+        })
         .waitFor();
     }
-    await button("Show tempo controls").click();
-    if (await button("Hear both decks").isVisible())
-      await button("Hear both decks").click();
-    const tempo = page.getByLabel("Tempo Deck B", { exact: true });
-    for (let step = 0; step < 16; step++) await tempo.press("ArrowRight");
-    assert.equal(Number(await tempo.inputValue()), 1.016);
-    // Match the fixtures (A at 124 BPM, B at 122 BPM) through the regular seek UI.
-    await page.getByLabel("Seek Deck B", { exact: true }).evaluate((input) => {
-      const a = document.querySelector('[aria-label="Seek Deck A"]');
-      const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      ).set;
-      setValue.call(input, String((Number(a.value) * 124) / 122));
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await button("Start four-beat check").click();
-    await button("Review beatmatch").click();
-    await button("Set crossfader to A").click();
-    await button("Set phrase target and capture EQ").click();
-    await coach.getByText(/The kicks stayed close/).waitFor();
-    await inLow.press("Home");
-    await fader.scrollIntoViewIfNeeded();
-    await coach.getByText(/· [01] beats away/).waitFor();
-    await moveFader(fader, 0.35);
-    await coach.getByText(/Incoming bass cut observed/).waitFor();
-    await moveFader(fader, 0.67);
-    await page.getByLabel("Deck A low", { exact: true }).press("Home");
-    await inLow.press("End");
-    for (let db = 0; db < 12; db++) await inLow.press("ArrowLeft");
-    await coach.getByText(/Bass handoff observed/).waitFor();
+
+    const suggested = button("Practice EQ handoffs");
+    await mix(false);
+    await suggested.waitFor();
     await coach
-      .getByText(/· (?:[5-9]|[1-9][0-9]+) beats into the fade/)
+      .getByText("You missed this skill in 1 of 1 scored mix.", { exact: true })
       .waitFor();
-    await fader.press("End");
-    for (const label of ["Beatmatching", "Phrase timing", "EQ handoff"])
-      await coach.getByText(`${label} · Passed.`, { exact: false }).waitFor();
-    await coach
-      .getByText("Final challenge score · 3 / 3", { exact: true })
-      .waitFor();
+    await page.reload();
+    await page.getByText("Workspace ready", { exact: true }).waitFor();
+    await mix(true);
 
     await page.reload();
-    const final = coach
-      .getByRole("listitem")
-      .filter({
-        has: page.getByRole("button", {
-          name: "Final mix challenge",
-          exact: true,
-        }),
-      });
+    const final = coach.getByRole("listitem").filter({
+      has: page.getByRole("button", {
+        name: "Final mix challenge",
+        exact: true,
+      }),
+    });
     await final
-      .getByText("Final challenge · Best 3 / 3 · 1 attempt", { exact: true })
+      .getByText("Final challenge · Best 3 / 3 · 2 attempts", { exact: true })
       .waitFor();
     await final.getByText("Last review", { exact: true }).click();
     await final.getByText("Latest score · 3 / 3", { exact: true }).waitFor();
     await final.getByText(/EQ handoff · Passed/).waitFor();
+    await coach.getByText("Score history", { exact: true }).click();
+    const scores = coach.getByRole("list", { name: "Final challenge scores" });
+    const rows = scores.locator(":scope > li");
+    assert.equal(await rows.count(), 2);
+    await rows.nth(0).getByText("3 / 3", { exact: true }).waitFor();
+    await rows.nth(1).getByText("2 / 3", { exact: true }).waitFor();
+    await rows
+      .nth(1)
+      .getByText("EQ handoffs · Missed", { exact: true })
+      .waitFor();
+    await coach
+      .getByText("You missed this skill in 1 of 2 scored mixes.", {
+        exact: true,
+      })
+      .waitFor();
+    await suggested.click();
+    await coach
+      .getByRole("button", { name: "End practice", exact: true })
+      .waitFor();
+    await coach.getByText("EQ handoffs", { exact: true }).waitFor();
     console.log(
-      "PASS · Final Coach mix scored all three skills and restored the score and feedback after reload.",
+      "PASS · DJ Coach saved two final scores, restored the history, and opened the drill for the most missed skill.",
     );
   } finally {
     await page.close();

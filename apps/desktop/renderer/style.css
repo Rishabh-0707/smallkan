@@ -1105,6 +1105,25 @@ td:last-child {
   font-size: 11px;
   margin-top: 3px;
 }
+.coach-history {
+  padding-block: 6px;
+  border-top: 1px solid #405036;
+}
+.coach-history[open],
+div.coach-history {
+  display: grid;
+  gap: 5px;
+}
+.coach-history summary {
+  cursor: pointer;
+}
+.coach-history small {
+  display: block;
+}
+.coach-score-skills {
+  list-style: none;
+  padding: 0;
+}
 .copilot-field select,
 .copilot-choice {
   min-width: 0;

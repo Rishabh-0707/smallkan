@@ -29,6 +29,8 @@ The practice path has three focused drills. **Beatmatching by ear** checks your 
 
 The **Final mix challenge** combines all three in one manual transition. Check your beatmatch, return the fader to Deck A, then choose a phrase marker and capture the starting EQ. Finish the fade on Deck B to earn up to three points and see feedback for each skill. Your latest score, personal best, and attempt count are saved on your device.
 
+Open **Score history** to review your last 20 final mixes and see which skills passed in each one. DJ Coach recommends the drill you missed most often in those mixes. Ties favor the most recent miss. History and recommendations work offline and stay on your device.
+
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 
 Open **Review blend** to compare the two loaded tracks, audition a phrase-aware transition, and schedule it at the reviewed cue. Copilot uses decoded audio and beatgrids to suggest entry timing, flag potential bass and vocal overlap, and offer cleaner cues or a temporary bass cut. Vocal warnings are estimates that can also flag centered instruments. Enable **Key lock** on the decks whose pitch you want to preserve.

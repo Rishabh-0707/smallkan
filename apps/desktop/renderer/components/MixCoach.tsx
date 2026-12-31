@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { coachPath } from "../../../../packages/intelligence/coach-drills";
+import { CoachDrillStep } from "./CoachDrillStep";
 import {
   audio,
   canStageCopilotTrack,
@@ -19,6 +21,7 @@ export function MixCoach() {
   const [loading, setLoading] = useState(false);
   const { A, B } = audio.channels;
   const guided = s.coachMode === "guided";
+  const activeDrill = coachPath.find(({ id }) => id === s.coachMode);
   const result = s.coachResult;
   const match = s.coachMode ? coachMatch() : null;
   const matched =
@@ -56,6 +59,28 @@ export function MixCoach() {
             Start guided mix
           </button>
           <button onClick={() => setCoachMode("ear")}>Practice by ear</button>
+        </div>
+      </>
+    );
+  } else if (s.coachReport && activeDrill) {
+    const next = coachPath.find(({ id }) => s.coachProgress[id].passes === 0);
+    step = (
+      <>
+        <b>{s.coachReport.passed ? "Drill passed" : "Try another pass"}</b>
+        <ul className="coach-feedback">
+          {s.coachReport.feedback.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <div className="recommend-actions">
+          <button onClick={() => setCoachMode(activeDrill.id)}>
+            Repeat drill
+          </button>
+          {s.coachReport.passed && next && (
+            <button onClick={() => setCoachMode(next.id)}>
+              Next: {next.title}
+            </button>
+          )}
         </div>
       </>
     );
@@ -139,14 +164,18 @@ export function MixCoach() {
         Turn off active deck loops to rehearse a continuous four-bar transition.
       </p>
     );
-  } else if (!s.coachAttempt && audio.cross > 0.1) {
+  } else if (
+    !s.coachAttempt &&
+    audio.cross > 0.1 &&
+    s.coachMode !== "beatmatch"
+  ) {
     step = (
       <>
         <p>
           Move the crossfader left. That puts Deck A on the master output while
           you prepare Deck B.
         </p>
-        {guided && (
+        {(guided || activeDrill) && (
           <div className="recommend-actions">
             <button onClick={() => void command({ type: "cross", value: 0 })}>
               Set crossfader to A
@@ -164,7 +193,7 @@ export function MixCoach() {
             ? "Start Deck A and count four kicks. That gives you one bar."
             : "Start Deck B with the crossfader still on A. B can run while A stays on the master output."}
         </p>
-        {guided && (
+        {(guided || activeDrill) && (
           <div className="recommend-actions">
             <button onClick={() => void command({ type: "play", id })}>
               {id === "A" ? "Start the first deck" : "Start the incoming deck"}
@@ -180,6 +209,8 @@ export function MixCoach() {
         Set them in track metadata or try the bundled practice tracks.
       </p>
     );
+  } else if (s.coachDrill) {
+    step = <CoachDrillStep drill={s.coachDrill} match={match} />;
   } else if (guided && !matched && !s.coachAttempt) {
     step = (
       <>
@@ -228,14 +259,17 @@ export function MixCoach() {
         )}
         {!guided && !s.coachAttempt && (
           <small>
-          At a comfortable practice volume, move the crossfader toward the
-          center to hear both kicks. Adjust tempo if they drift, or the cue if
-          they stay a fixed distance apart. Return to A before your full pass.
+            At a comfortable practice volume, move the crossfader toward the
+            center to hear both kicks. Adjust tempo if they drift, or the cue if
+            they stay a fixed distance apart. Return to A before your full pass.
           </small>
         )}
-      {guided && !s.coachAttempt && (
-        <small>Try lowering Deck B’s Low EQ during the overlap. Bring its bass back as Deck A fades away.</small>
-      )}
+        {guided && !s.coachAttempt && (
+          <small>
+            Try lowering Deck B’s Low EQ during the overlap. Bring its bass back
+            as Deck A fades away.
+          </small>
+        )}
         {!guided && s.level === "Basic" && (
           <div className="recommend-actions">
             <button onClick={() => setLevel("Intermediate")}>
@@ -255,7 +289,38 @@ export function MixCoach() {
           <button onClick={() => setCoachMode(null)}>End practice</button>
         )}
       </div>
+      {activeDrill && <b>{activeDrill.title}</b>}
       {step}
+      {!s.coachMode && (
+        <ol className="coach-path" aria-label="DJ Coach practice path">
+          {coachPath.map(({ id, title, level }) => {
+            const progress = s.coachProgress[id];
+            return (
+              <li key={id}>
+                <button onClick={() => setCoachMode(id)}>{title}</button>
+                <small>
+                  {level} ·{" "}
+                  {progress.passes
+                    ? `${progress.passes} passed`
+                    : progress.attempts
+                      ? "In progress"
+                      : "Ready"}
+                </small>
+                {progress.latest && (
+                  <details>
+                    <summary>Last review</summary>
+                    <ul className="coach-feedback">
+                      {progress.latest.feedback.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {s.coachRuns > 0 && (
         <small>Mixes reviewed on this device: {s.coachRuns}</small>
       )}

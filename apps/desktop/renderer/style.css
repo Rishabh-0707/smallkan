@@ -1087,6 +1087,24 @@ td:last-child {
   font-size: 11px;
   line-height: 1.45;
 }
+.coach-path {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+}
+.coach-path button {
+  font-size: 11px;
+  margin-right: 5px;
+}
+.coach-path small {
+  display: block;
+  margin-top: 3px;
+}
+.coach-path details {
+  font-size: 11px;
+  margin-top: 3px;
+}
 .copilot-field select,
 .copilot-choice {
   min-width: 0;

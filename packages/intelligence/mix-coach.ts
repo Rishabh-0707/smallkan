@@ -1,7 +1,8 @@
 import { beatAt, tempoAt } from "../audio-engine/grid";
 import type { Track } from "../music-library/types";
+import type { CoachDrill } from "./coach-drills";
 
-export type CoachMode = "guided" | "ear";
+export type CoachMode = "guided" | "ear" | CoachDrill;
 
 interface PlayingDeck {
   track: Track;

@@ -9,7 +9,7 @@ import type {
   Preparation,
   PreparationAction,
 } from "../../../packages/music-library/preparation-types";
-import { validateTempoChanges } from "../../../packages/audio-engine/grid";
+import { beatAt, validateTempoChanges } from "../../../packages/audio-engine/grid";
 import { maxPadSampleBytes, savedPadSamples, storePadSample, trimPadBuffer, validatePadWav, type SavedPadSample } from "../../../packages/beat-engine/pad-samples";
 import { exportArrangementMidi, exportPatternMidi, importPatternMidi, maxPatternMidiBytes } from "../../../packages/beat-engine/pattern-midi";
 import {
@@ -59,6 +59,10 @@ import {
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
+import {
+  choosePhraseTarget, observeEq, readDrillProgress, reviewBeatmatch, reviewEq, reviewPhrase, startDrill,
+  type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun,
+} from "../../../packages/intelligence/coach-drills";
 export const audio = new WebAudioEngine();
 export type View =
   "Mix Studio" | "Music Library" | "Beat Lab" | "FX Studio" | "DJ Academy";
@@ -169,6 +173,9 @@ interface State {
   coachMode: CoachMode | null;
   coachAttempt: MixAttempt | null;
   coachResult: MixAttempt | null;
+  coachDrill: DrillRun | null;
+  coachReport: DrillReport | null;
+  coachProgress: DrillProgress;
   coachRuns: number;
   transitioning: boolean;
   activePad: number;
@@ -202,6 +209,9 @@ export const useStudio = create<State>(() => ({
   coachMode: null,
   coachAttempt: null,
   coachResult: null,
+  coachDrill: null,
+  coachReport: null,
+  coachProgress: readDrillProgress(readSaved("coachPath", null)),
   coachRuns: (() => {
     const count = readSaved<unknown>("coachRuns", 0);
     return typeof count === "number" && Number.isSafeInteger(count) ? clamp(count, 0, 9999) : 0;
@@ -342,6 +352,7 @@ function upsert(t: Track) {
   for (const id of deckIDs) {
     const channel = audio.channels[id], previous = channel.track;
     if (previous?.id !== t.id) continue;
+    resetCoachAttempt();
     if (reviewedBlendPending) cancelFade();
     if (preloadedQueue.deck && channel.playing && channel.followBpm !== null && (
       previous.bpm !== t.bpm || previous.firstBeat !== t.firstBeat ||
@@ -677,11 +688,19 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 export function setCoachMode(coachMode: CoachMode | null) {
-  patch({ coachMode, coachAttempt: null, coachResult: null });
+  const coachDrill = coachMode === "beatmatch" || coachMode === "phrase" || coachMode === "eq"
+    ? startDrill(coachMode) : null;
+  patch({ coachMode, coachDrill, coachAttempt: null, coachResult: null, coachReport: null });
 }
 
 function resetCoachAttempt() {
-  if (state().coachAttempt) patch({ coachAttempt: null });
+  const { coachAttempt, coachDrill: drill, coachReport } = state();
+  if (coachReport) return;
+  if (drill?.id === "beatmatch" && drill.start) {
+    patch({ coachAttempt: null, coachDrill: { ...drill, start: null } });
+  } else if ((drill?.id === "phrase" && drill.target) || (drill?.id === "eq" && drill.evidence)) {
+    patch({ coachAttempt: null, coachDrill: startDrill(drill.id) });
+  } else if (coachAttempt) patch({ coachAttempt: null });
 }
 
 export function coachMatch() {
@@ -695,9 +714,66 @@ export function coachMatch() {
   );
 }
 
+function markEarWork(action: "manualTempo" | "manualCue" | "assisted") {
+  const { coachDrill: drill, coachReport } = state();
+  if (drill?.id === "beatmatch" && !coachReport && !drill[action])
+    patch({ coachDrill: { ...drill, [action]: true } });
+}
+
+function saveDrillReport(id: CoachDrill, coachReport: DrillReport) {
+  const old = state().coachProgress;
+  const record = old[id];
+  const coachProgress = {
+    ...old,
+    [id]: {
+      attempts: Math.min(9999, record.attempts + 1),
+      passes: Math.min(9999, record.passes + Number(coachReport.passed)),
+      latest: coachReport,
+    },
+  };
+  patch({ coachProgress, coachReport, coachAttempt: null });
+  save("coachPath", coachProgress);
+}
+
+export function checkCoachBeatmatch() {
+  const { coachDrill: drill, coachReport, autoQueue, transitioning } = state();
+  if (drill?.id !== "beatmatch" || coachReport || autoQueue || transitioning) return;
+  const sample = coachMatch();
+  if (!sample) return;
+  const run: EarRun = { ...drill, assisted: drill.assisted || audio.channels.B.followBpm !== null };
+  if (!run.start) patch({ coachDrill: { ...run, start: sample } });
+  else {
+    const outcome = reviewBeatmatch(run, sample);
+    if (outcome) saveDrillReport("beatmatch", outcome);
+  }
+}
+
+export function armCoachHandoff() {
+  const { coachDrill: drill, coachReport, autoQueue, transitioning } = state();
+  if (!drill || drill.id === "beatmatch" || coachReport || autoQueue || transitioning || audio.cross > 0.1) return;
+  const match = coachMatch();
+  const { A, B } = audio.channels;
+  if (!match || !A.track || !A.buffer) return;
+  if (drill.id === "phrase") {
+    const target = choosePhraseTarget(match.beat, beatAt(A.track, A.buffer.duration), audio.deckPhraseBeats("A"));
+    if (!target) return notify("There is no marker ahead with a full bar left. Rewind Deck A and try again.");
+    patch({ coachAttempt: null, coachDrill: { id: "phrase", target } });
+  } else {
+    if (Math.min(A.settings.low, B.settings.low) - bounds.low[0] < 4)
+      return notify("Raise the decks’ low EQ settings before starting, so each has room for a 4 dB cut.");
+    patch({ coachAttempt: null, coachDrill: {
+      id: "eq",
+      evidence: { outBase: A.settings.low, inBase: B.settings.low, incomingTrim: false, bassSwap: false },
+    } });
+  }
+}
+
 function coachFader(previousCross: number) {
   const s = state();
-  if (!s.coachMode || s.coachResult || s.autoQueue || s.transitioning) return;
+  const drill = s.coachDrill;
+  if (!s.coachMode || s.coachResult || s.coachReport || s.autoQueue || s.transitioning ||
+      drill?.id === "beatmatch" || (drill?.id === "phrase" && !drill.target) ||
+      (drill?.id === "eq" && !drill.evidence)) return;
   const match = coachMatch();
   if (!match) return resetCoachAttempt();
   const markers = audio.deckPhraseBeats("A");
@@ -707,7 +783,15 @@ function coachFader(previousCross: number) {
     phrase: markers.length ? markers.some((beat) => Math.abs(beat - match.beat) <= 1) : null,
     bassCut: Math.min(A.settings.low, B.settings.low) <= -4,
   });
-  if (result) {
+  if (drill?.id === "phrase" && drill.target && result) {
+    saveDrillReport("phrase", reviewPhrase(drill.target, result.startBeat, result.lastBeat));
+  } else if (drill?.id === "eq" && drill.evidence) {
+    const evidence = audio.cross <= 0.1 && s.coachAttempt
+      ? { ...drill.evidence, incomingTrim: false, bassSwap: false }
+      : observeEq(drill.evidence, audio.cross, A.settings.low, B.settings.low);
+    if (result) saveDrillReport("eq", reviewEq(evidence, B.settings.low, result.lastBeat - result.startBeat));
+    else patch({ coachAttempt: attempt, coachDrill: { ...drill, evidence } });
+  } else if (result) {
     const coachRuns = Math.min(9999, s.coachRuns + 1);
     patch({ coachAttempt: null, coachResult: result, coachRuns });
     save("coachRuns", coachRuns);
@@ -741,11 +825,16 @@ export async function command(c: Command) {
         cancelFade();
         // Cancelling a scheduled blend can already pause its incoming source.
         if (!wasPlaying || audio.channels[c.id].playing) await audio.toggle(c.id);
-        if (audio.channels[c.id].playing) note("play" + c.id);
+        if (audio.channels[c.id].playing) {
+          note("play" + c.id);
+          if (c.id === "B") markEarWork("manualCue");
+        }
         break;
       }
       case "seek":
         cancelFade();
+        if (c.id === "B" && Math.abs(c.value - audio.channels.B.at) > 0.005)
+          markEarWork("manualCue");
         audio.seek(c.id, c.value);
         break;
       case "cue":
@@ -761,6 +850,7 @@ export async function command(c: Command) {
         cancelFade();
         if (!audio.follow(c.id, audio.channels[c.id].followBpm === null))
           notify("Set master BPM within ±25% of every track tempo segment.");
+        else if (c.id === "B" && audio.channels.B.followBpm !== null) markEarWork("assisted");
         break;
       case "sync":
         cancelFade();
@@ -768,7 +858,10 @@ export async function command(c: Command) {
           notify(
             "Set a BPM for this track and keep the tempo change within 25%.",
           );
-        else if (c.id === "B" && audio.channels.A.playing) note("syncB");
+        else {
+          markEarWork("assisted");
+          if (c.id === "B" && audio.channels.A.playing) note("syncB");
+        }
         break;
       case "loop":
         cancelFade();
@@ -802,6 +895,9 @@ export async function command(c: Command) {
       }
       case "control":
         cancelFade();
+        if (c.id === "B" && c.control === "rate" &&
+            Math.abs(clamp(c.value, ...bounds.rate) - audio.channels.B.currentRate) > 0.0001)
+          markEarWork("manualTempo");
         audio.set(c.id, c.control, c.value);
         if (c.control === "low" && state().coachAttempt) coachFader(audio.cross);
         if (c.id === "A" && c.control === "low" && c.value < -1) note("eq");

@@ -36,6 +36,7 @@ import {
   useStudio,
 } from "../studio";
 import { Art } from "./Deck";
+import { MixCoach } from "./MixCoach";
 
 const tempoAdjustment = new Intl.NumberFormat(undefined, {
   style: "percent",
@@ -188,6 +189,7 @@ export function Copilot() {
         </div>
       ) : (
         <div className="copilot-content">
+          <MixCoach />
           <label className="copilot-field">
             Set direction
             <select

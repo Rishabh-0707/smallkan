@@ -23,6 +23,8 @@ The browser demo runs from the current source build. The desktop preview adds na
 
 ## Plan a blend with Copilot
 
+New to DJing? Open **AI Copilot → DJ Coach → Start guided mix**. The coach walks you through the decks, matching the beat, and making a four-bar handoff. It reviews the tempo and beat gaps it measured, the fade length, the starting phrase, and your low-EQ moves. Use **Practice by ear** for fewer prompts and feedback after the blend. Rehearsal counts are saved on your device.
+
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 
 Open **Review blend** to compare the two loaded tracks, audition a phrase-aware transition, and schedule it at the reviewed cue. Copilot uses decoded audio and beatgrids to suggest entry timing, flag potential bass and vocal overlap, and offer cleaner cues or a temporary bass cut. Vocal warnings are estimates that can also flag centered instruments. Enable **Key lock** on the decks whose pitch you want to preserve.

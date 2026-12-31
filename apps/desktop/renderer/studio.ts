@@ -58,6 +58,7 @@ import {
 } from "../../../packages/beat-engine/pattern";
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
+import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
 export const audio = new WebAudioEngine();
 export type View =
   "Mix Studio" | "Music Library" | "Beat Lab" | "FX Studio" | "DJ Academy";
@@ -165,6 +166,10 @@ interface State {
   lesson: number;
   learning: boolean;
   copilot: boolean;
+  coachMode: CoachMode | null;
+  coachAttempt: MixAttempt | null;
+  coachResult: MixAttempt | null;
+  coachRuns: number;
   transitioning: boolean;
   activePad: number;
   ready: boolean;
@@ -194,6 +199,13 @@ export const useStudio = create<State>(() => ({
   lesson: clamp(readSaved("lesson", 0), 0, 11),
   learning: false,
   copilot: true,
+  coachMode: null,
+  coachAttempt: null,
+  coachResult: null,
+  coachRuns: (() => {
+    const count = readSaved<unknown>("coachRuns", 0);
+    return typeof count === "number" && Number.isSafeInteger(count) ? clamp(count, 0, 9999) : 0;
+  })(),
   transitioning: false,
   activePad: -1,
   ready: false,
@@ -265,6 +277,7 @@ export function armQueue(
   blend = state().queueBlend,
   alignPhrases = state().queuePhrase,
 ) {
+  if (deck) resetCoachAttempt();
   if (deck && reviewedBlendPending) cancelFade();
   queueProgression.arm(null);
   preloadedQueue.arm(null);
@@ -278,6 +291,7 @@ window.addEventListener("beforeunload", () => {
   preloadedQueue.arm(null);
 });
 audio.onTransportEnd = (id) => {
+  resetCoachAttempt();
   refresh();
   void queueProgression.ended(id);
 };
@@ -386,6 +400,7 @@ export async function loadDeck(
   remember = true,
   accept?: () => boolean,
 ) {
+  resetCoachAttempt();
   if (!accept && preloadedQueue.deck) armQueue(null);
   if (!accept && queueProgression.deck === id) queueProgression.arm(null);
   cancelFade();
@@ -642,6 +657,7 @@ export function setLevel(level: Level) {
 }
 export function setAssist(assist: State["assist"]) {
   cancelFade();
+  if (assist === "Manual") setCoachMode(null);
   patch({ assist });
   save("assist", assist);
 }
@@ -660,6 +676,44 @@ export function cancelFade() {
   }
   if (state().transitioning) patch({ transitioning: false });
 }
+export function setCoachMode(coachMode: CoachMode | null) {
+  patch({ coachMode, coachAttempt: null, coachResult: null });
+}
+
+function resetCoachAttempt() {
+  if (state().coachAttempt) patch({ coachAttempt: null });
+}
+
+export function coachMatch() {
+  const { A, B } = audio.channels;
+  if (audio.ctx.state !== "running" || !A.playing || !B.playing || !A.track || !B.track ||
+      A.track.id === B.track.id || A.loop || B.loop) return null;
+  const now = audio.ctx.currentTime;
+  return measureMix(
+    { track: A.track, position: A.audiblePositionAt(now), rate: A.currentRate },
+    { track: B.track, position: B.audiblePositionAt(now), rate: B.currentRate },
+  );
+}
+
+function coachFader(previousCross: number) {
+  const s = state();
+  if (!s.coachMode || s.coachResult || s.autoQueue || s.transitioning) return;
+  const match = coachMatch();
+  if (!match) return resetCoachAttempt();
+  const markers = audio.deckPhraseBeats("A");
+  const { A, B } = audio.channels;
+  const { attempt, result } = readMixPractice(s.coachAttempt, {
+    ...match, previousCross, cross: audio.cross,
+    phrase: markers.length ? markers.some((beat) => Math.abs(beat - match.beat) <= 1) : null,
+    bassCut: Math.min(A.settings.low, B.settings.low) <= -4,
+  });
+  if (result) {
+    const coachRuns = Math.min(9999, s.coachRuns + 1);
+    patch({ coachAttempt: null, coachResult: result, coachRuns });
+    save("coachRuns", coachRuns);
+  } else if (attempt || s.coachAttempt) patch({ coachAttempt: attempt });
+}
+
 type Command =
   | { type: "play" | "sync" | "cue" | "follow" | "keyLock" | "loopToggle"; id: DeckID }
   | { type: "seek" | "loop" | "loopSize" | "hot"; id: DeckID; value: number }
@@ -678,6 +732,9 @@ export async function command(c: Command) {
   try {
     if ("value" in c && !Number.isFinite(c.value))
       throw Error("Invalid control value");
+    if (("id" in c && c.type !== "control") ||
+        (c.type === "control" && c.control === "rate") || c.type === "bpm")
+      resetCoachAttempt();
     switch (c.type) {
       case "play": {
         const wasPlaying = audio.channels[c.id].playing;
@@ -746,11 +803,14 @@ export async function command(c: Command) {
       case "control":
         cancelFade();
         audio.set(c.id, c.control, c.value);
+        if (c.control === "low" && state().coachAttempt) coachFader(audio.cross);
         if (c.id === "A" && c.control === "low" && c.value < -1) note("eq");
         break;
-      case "cross":
+      case "cross": {
         cancelFade();
+        const previousCross = audio.cross;
         audio.mix(c.value);
+        coachFader(previousCross);
         if (
           audio.channels.A.playing &&
           audio.channels.B.playing &&
@@ -761,6 +821,7 @@ export async function command(c: Command) {
         }
         snapshot();
         break;
+      }
       case "master":
         patch({ master: clamp(c.value, 0, 1) });
         audio.volume(c.value);
@@ -897,6 +958,7 @@ export function approveReviewedBlend(draft: ReviewedBlend, bassCut = 0) {
       snapshot();
       notify(`Transition complete · Deck ${draft.to} is live`);
     }, bassCut);
+    resetCoachAttempt();
     reviewedBlendPending = true;
     patch({ dialog: null, transitioning: true });
     notify(`Blend scheduled · Deck ${draft.to} will enter on the reviewed bar`);
@@ -913,6 +975,7 @@ export async function applyTransition() {
     return notify("Play Deck A and enable assistance to start the blend.");
   const plan = transition(a.track, b.track, a.settings.rate);
   if (!plan) return notify("These tempos exceed the sync range.");
+  resetCoachAttempt();
   cancelFade();
   audio.sync("B");
   if (!b.playing) await audio.toggle("B");

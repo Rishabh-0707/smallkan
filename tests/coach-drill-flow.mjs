@@ -78,11 +78,9 @@ export async function verifyCoachDrills(browser, url) {
     await path.getByText("Beginner · In progress", { exact: true }).waitFor();
     await path.getByText("Intermediate · 1 passed", { exact: true }).waitFor();
     await path.getByText("Advanced · 1 passed", { exact: true }).waitFor();
-    const eq = path
-      .getByRole("listitem")
-      .filter({
-        has: page.getByRole("button", { name: "EQ handoffs", exact: true }),
-      });
+    const eq = path.getByRole("listitem").filter({
+      has: page.getByRole("button", { name: "EQ handoffs", exact: true }),
+    });
     await eq.getByText("Last review", { exact: true }).click();
     await eq.getByText(/You lowered Deck A’s bass/).waitFor();
     console.log(
@@ -159,7 +157,12 @@ export async function verifyCoachFinal(browser, url) {
     await page.reload();
     const final = coach
       .getByRole("listitem")
-      .filter({ has: button("Final mix challenge") });
+      .filter({
+        has: page.getByRole("button", {
+          name: "Final mix challenge",
+          exact: true,
+        }),
+      });
     await final
       .getByText("Final challenge · Best 3 / 3 · 1 attempt", { exact: true })
       .waitFor();

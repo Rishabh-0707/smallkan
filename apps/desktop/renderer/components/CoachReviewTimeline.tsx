@@ -3,8 +3,21 @@ import {
   peakCoachDrift,
   type CoachTimeline,
 } from "../../../../packages/intelligence/coach-timeline";
+import {
+  coachReplayBlocked,
+  playCoachReplay,
+  stopCoachReplay,
+  useStudio,
+} from "../studio";
 
-export function CoachReviewTimeline({ timeline }: { timeline: CoachTimeline }) {
+export function CoachReviewTimeline({
+  timeline,
+  live = false,
+}: {
+  timeline: CoachTimeline;
+  live?: boolean;
+}) {
+  const { coachReplay: replay, coachReplayPlaying } = useStudio();
   const { openingBeat, duration, marker, bassSwap, points } = timeline;
   const peak = peakCoachDrift(points);
   const from = Math.min(0, marker);
@@ -59,6 +72,44 @@ export function CoachReviewTimeline({ timeline }: { timeline: CoachTimeline }) {
             : " Sampled kicks stayed within 0.15 beats."}
         </li>
       </ul>
+      {live && replay === "preparing" && (
+        <small role="status">Preparing mix replay…</small>
+      )}
+      {live && replay === "unavailable" && (
+        <small>Replay is unavailable for this fade.</small>
+      )}
+      {live && replay && typeof replay === "object" && (
+        <>
+          <small>
+            {coachReplayBlocked()
+              ? "Pause the decks and stop the sequencer or metronome to listen."
+              : "Replay is available while this review is open."}
+          </small>
+          <div className="recommend-actions">
+            {replay.drift && (
+              <button
+                disabled={coachReplayBlocked()}
+                onClick={() => void playCoachReplay("drift")}
+              >
+                {peak.gap > coachPhaseLimit
+                  ? "Replay beat drift"
+                  : "Replay beat alignment"}
+              </button>
+            )}
+            {replay.bass && (
+              <button
+                disabled={coachReplayBlocked()}
+                onClick={() => void playCoachReplay("bass")}
+              >
+                Replay bass handoff
+              </button>
+            )}
+            {coachReplayPlaying && (
+              <button onClick={stopCoachReplay}>Stop replay</button>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

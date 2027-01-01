@@ -12,6 +12,7 @@ import {
   type RatePoint,
 } from "./follow";
 import { AudioDiagnostics } from "./diagnostics";
+import { captureCoachAudio } from "./coach-recording";
 import { gridLoop, beatAt, timeAtBeat, tempoAt } from "./grid";
 import {
   clamp,
@@ -629,6 +630,7 @@ export class WebAudioEngine implements AudioEngine {
   private consumedStep = -Infinity;
   private record: MediaRecorder | null = null;
   private capture = this.ctx.createMediaStreamDestination();
+  private coachRecording: ReturnType<typeof captureCoachAudio> = null;
   constructor() {
     const ctx = this.ctx,
       limiter = ctx.createDynamicsCompressor();
@@ -2080,6 +2082,36 @@ export class WebAudioEngine implements AudioEngine {
   get recording() {
     return this.record !== null;
   }
+  startCoachRecording() {
+    this.coachRecording?.discard();
+    const recording = captureCoachAudio(this.ctx, this.capture.stream);
+    if (!recording) return null;
+    const release = () => {
+      if (this.coachRecording === capture) this.coachRecording = null;
+    };
+    const capture = {
+      start: recording.start,
+      discard: () => {
+        recording.discard();
+        release();
+      },
+      finish: () => recording.finish().finally(release),
+    };
+    this.coachRecording = capture;
+    return capture;
+  }
+  playCoachExcerpt(buffer: AudioBuffer, start: number, duration: number, ended: () => void) {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    // The capture already includes the master gain. Bypass the capture tap on replay.
+    source.connect(this.ctx.destination);
+    source.onended = () => {
+      source.disconnect();
+      ended();
+    };
+    source.start(0, start, duration);
+    return () => source.stop();
+  }
   async dispose() {
     this.cancelHandoff();
     this.cancelPerformanceDrop();
@@ -2092,6 +2124,7 @@ export class WebAudioEngine implements AudioEngine {
     this.stopMetronome();
     this.stopNodes(this.scheduled);
     this.record?.stop();
+    this.coachRecording?.discard();
     deckIDs.forEach((id) => this.channels[id].pause());
     await Promise.all(
       [...Object.values(this.channels).map((c) => c.drainKeyNodes()),

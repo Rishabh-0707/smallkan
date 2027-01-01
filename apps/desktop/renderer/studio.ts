@@ -59,7 +59,7 @@ import {
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
-import { CoachCapture, peakCoachDrift } from "../../../packages/intelligence/coach-timeline";
+import { CoachCapture, coachExcerpt, peakCoachDrift, type CoachExcerpt } from "../../../packages/intelligence/coach-timeline";
 import {
   choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
   type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun, type EqRun,
@@ -176,6 +176,8 @@ interface State {
   coachResult: MixAttempt | null;
   coachDrill: DrillRun | null;
   coachReport: DrillReport | null;
+  coachReplay: "preparing" | "unavailable" | Record<CoachExcerpt, boolean> | null;
+  coachReplayPlaying: boolean;
   coachProgress: DrillProgress;
   coachRuns: number;
   transitioning: boolean;
@@ -212,6 +214,8 @@ export const useStudio = create<State>(() => ({
   coachResult: null,
   coachDrill: null,
   coachReport: null,
+  coachReplay: null,
+  coachReplayPlaying: false,
   coachProgress: readDrillProgress(readSaved("coachPath", null)),
   coachRuns: (() => {
     const count = readSaved<unknown>("coachRuns", 0);
@@ -288,7 +292,10 @@ export function armQueue(
   blend = state().queueBlend,
   alignPhrases = state().queuePhrase,
 ) {
-  if (deck) resetCoachAttempt();
+  if (deck) {
+    stopCoachReplay();
+    resetCoachAttempt();
+  }
   if (deck && reviewedBlendPending) cancelFade();
   queueProgression.arm(null);
   preloadedQueue.arm(null);
@@ -300,6 +307,7 @@ const preloadTimer = setInterval(() => void preloadedQueue.tick(), 100);
 window.addEventListener("beforeunload", () => {
   clearInterval(preloadTimer);
   stopCoachCapture();
+  stopCoachReplay();
   preloadedQueue.arm(null);
 });
 audio.onTransportEnd = (id) => {
@@ -692,9 +700,11 @@ export function cancelFade() {
 }
 export function setCoachMode(coachMode: CoachMode | null) {
   stopCoachCapture();
+  stopCoachReplay();
+  reviewAudio = null;
   const coachDrill = coachMode && coachMode !== "guided" && coachMode !== "ear"
     ? startDrill(coachMode) : null;
-  patch({ coachMode, coachDrill, coachAttempt: null, coachResult: null, coachReport: null });
+  patch({ coachMode, coachDrill, coachAttempt: null, coachResult: null, coachReport: null, coachReplay: null });
 }
 
 function resetCoachAttempt(trackChanged = false) {
@@ -723,22 +733,103 @@ export function coachMatch() {
   );
 }
 
-let coachCapture: CoachCapture | null = null;
+let coachCapture: {
+  trace: CoachCapture;
+  recording: ReturnType<typeof audio.startCoachRecording>;
+  peakGap: number;
+  peakTime: number;
+  handoffTime: number | null;
+} | null = null;
 let coachSampling: ReturnType<typeof setInterval> | undefined;
+let reviewAudio: {
+  buffer: AudioBuffer;
+  ranges: Record<CoachExcerpt, ReturnType<typeof coachExcerpt>>;
+} | null = null;
+let stopExcerpt: (() => void) | null = null;
+
+export function stopCoachReplay() {
+  stopExcerpt?.();
+  stopExcerpt = null;
+  if (state().coachReplayPlaying) patch({ coachReplayPlaying: false });
+}
+
+export function coachReplayBlocked() {
+  return audio.channels.A.playing || audio.channels.B.playing ||
+    audio.sequence || audio.metronome;
+}
+
+export async function playCoachReplay(kind: CoachExcerpt) {
+  const review = reviewAudio;
+  const range = review?.ranges[kind];
+  if (!review || !range || coachReplayBlocked()) return;
+  stopCoachReplay();
+  try {
+    if (audio.ctx.state !== "running") await audio.resumeAudio();
+    if (reviewAudio !== review || coachReplayBlocked()) return;
+    const stop = audio.playCoachExcerpt(review.buffer, range.start, range.duration, () => {
+      if (stopExcerpt === stop) {
+        stopExcerpt = null;
+        patch({ coachReplayPlaying: false });
+      }
+    });
+    stopExcerpt = stop;
+    patch({ coachReplayPlaying: true });
+  } catch (error) {
+    notify(message(error));
+  }
+}
+
 function stopCoachCapture() {
   clearInterval(coachSampling);
   coachSampling = undefined;
+  coachCapture?.recording?.discard();
   coachCapture = null;
 }
 
+function sampleCoachCapture(capture: NonNullable<typeof coachCapture>, match: NonNullable<ReturnType<typeof coachMatch>>) {
+  capture.trace.sample(match);
+  if (match.phaseGap > capture.peakGap) {
+    capture.peakGap = match.phaseGap;
+    capture.peakTime = audio.ctx.currentTime;
+  }
+}
+
 function startCoachCapture(beat: number) {
-  const capture = new CoachCapture(beat);
+  let recording = null;
+  try {
+    recording = audio.startCoachRecording();
+  } catch {
+    // Scoring and the timeline remain available without a supported recorder.
+  }
+  const capture = { trace: new CoachCapture(beat), recording, peakGap: -1, peakTime: audio.ctx.currentTime, handoffTime: null };
   coachCapture = capture;
   coachSampling = setInterval(() => {
     const match = coachMatch();
-    if (match) capture.sample(match);
+    if (match) sampleCoachCapture(capture, match);
   }, 100);
   return capture;
+}
+
+async function finishCoachReplay(capture: NonNullable<typeof coachCapture>, report: DrillReport) {
+  const recording = capture.recording;
+  const bassTime = capture.trace.bassSwap === null
+    ? capture.handoffTime ?? audio.ctx.currentTime : audio.ctx.currentTime;
+  // Transfer ownership from the active fade before resetting its sampling.
+  capture.recording = null;
+  stopCoachCapture();
+  patch({ coachReplay: recording ? "preparing" : "unavailable" });
+  if (!recording) return;
+  const buffer = await recording.finish().catch(() => null);
+  if (state().coachReport !== report) return;
+  const drift = buffer && coachExcerpt(buffer.duration, capture.peakTime - recording.start);
+  const bass = buffer && report.skills?.eq === false
+    ? coachExcerpt(buffer.duration, bassTime - recording.start) : null;
+  if (!buffer || (!drift && !bass)) {
+    patch({ coachReplay: "unavailable" });
+    return;
+  }
+  reviewAudio = { buffer, ranges: { drift, bass } };
+  patch({ coachReplay: { drift: !!drift, bass: !!bass } });
 }
 
 function markEarWork(action: "manualTempo" | "manualCue" | "assisted") {
@@ -824,14 +915,17 @@ function coachFader(previousCross: number) {
     const mix = result ?? attempt;
     if (mix) {
       const capture = coachCapture ?? startCoachCapture(mix.startBeat);
-      capture.sample(match);
+      sampleCoachCapture(capture, match);
+      if (audio.cross >= 0.5 && capture.handoffTime === null)
+        capture.handoffTime = audio.ctx.currentTime;
       if (evidence.bassSwap && !drill.handoff.evidence.bassSwap)
-        capture.bassSwap = match.beat - mix.startBeat;
+        capture.trace.bassSwap = match.beat - mix.startBeat;
       if (result) {
-        const timeline = capture.timeline(result.lastBeat, target.beat);
-        const measured = { ...result, bpmGap: capture.bpmGap, phaseGap: peakCoachDrift(timeline.points).gap };
-        stopCoachCapture();
-        saveDrillReport("final", { ...reviewFinal(drill.beatmatch, target, evidence, measured, B.settings.low), timeline });
+        const timeline = capture.trace.timeline(result.lastBeat, target.beat);
+        const measured = { ...result, bpmGap: capture.trace.bpmGap, phaseGap: peakCoachDrift(timeline.points).gap };
+        const report = { ...reviewFinal(drill.beatmatch, target, evidence, measured, B.settings.low), timeline };
+        saveDrillReport("final", report);
+        void finishCoachReplay(capture, report);
         return;
       }
     } else stopCoachCapture();
@@ -860,6 +954,7 @@ type Command =
   | { type: "undoPadRecording" }
   | { type: "patternLength" | "swing"; value: number };
 export async function command(c: Command) {
+  if (c.type === "play" || c.type === "sequence" || c.type === "metronome") stopCoachReplay();
   if (c.type !== "loopSize" || audio.channels[c.id].loop) {
     if (preloadedQueue.deck) armQueue(null);
     if ("id" in c) queueProgression.manual(c.id);

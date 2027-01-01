@@ -1,10 +1,19 @@
 import { expect, it } from "vitest";
 import {
   CoachCapture,
+  coachExcerpt,
   coachSampleLimit,
   peakCoachDrift,
   readCoachTimeline,
 } from "../packages/intelligence/coach-timeline";
+
+it("clips replay excerpts to recorded audio and skips moments outside the capture", () => {
+  expect(coachExcerpt(15, 5)).toEqual({ start: 3, duration: 4 });
+  expect(coachExcerpt(15, 0.5)).toEqual({ start: 0, duration: 2.5 });
+  expect(coachExcerpt(15, 15.1)?.duration).toBeCloseTo(1.9);
+  expect(coachExcerpt(15, 16)).toBeNull();
+  expect(coachExcerpt(0.2, 0.1)).toBeNull();
+});
 
 it("retains the measured peak and event offsets in a bounded long mix", () => {
   const capture = new CoachCapture(40);

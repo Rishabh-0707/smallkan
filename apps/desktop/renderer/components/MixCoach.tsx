@@ -121,7 +121,7 @@ export function MixCoach() {
           ))}
         </ul>
         {s.coachReport.timeline && (
-          <CoachReviewTimeline timeline={s.coachReport.timeline} />
+          <CoachReviewTimeline timeline={s.coachReport.timeline} live />
         )}
         <div className="recommend-actions">
           <button onClick={() => setCoachMode(activeDrill.id)}>
@@ -353,7 +353,7 @@ export function MixCoach() {
       {final && !s.coachReport && (
         <small>
           Earn one point per skill in a single mix. Use manual tempo and cue
-          controls.
+          controls. The fade is captured locally for replay in this review.
         </small>
       )}
       {step}

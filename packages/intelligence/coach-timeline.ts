@@ -101,3 +101,14 @@ export function readCoachTimeline(value: unknown): CoachTimeline | null {
 export function peakCoachDrift(points: readonly DriftPoint[]) {
   return points.reduce((peak, point) => (point.gap > peak.gap ? point : peak));
 }
+
+export type CoachExcerpt = "drift" | "bass";
+
+export function coachExcerpt(duration: number, moment: number) {
+  // Allow the small duration difference introduced by encoder padding.
+  if (!Number.isFinite(moment) || moment < 0 || moment > duration + 0.15)
+    return null;
+  const start = Math.max(0, moment - 2);
+  const end = Math.min(duration, moment + 2);
+  return end - start >= 0.25 ? { start, duration: end - start } : null;
+}

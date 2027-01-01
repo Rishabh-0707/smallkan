@@ -31,6 +31,8 @@ The **Final mix challenge** combines all three in one manual transition. Check y
 
 Open **Score history** to review your last 20 final mixes and see which skills passed in each one. DJ Coach recommends the drill you missed most often in those mixes. Ties favor the most recent miss. History and recommendations work offline and stay on your device.
 
+After reviewing a drill, choose **Retake final mix** to put it into practice. The final review shows your previous score and which skill outcomes changed.
+
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 
 Open **Review blend** to compare the two loaded tracks, audition a phrase-aware transition, and schedule it at the reviewed cue. Copilot uses decoded audio and beatgrids to suggest entry timing, flag potential bass and vocal overlap, and offer cleaner cues or a temporary bass cut. Vocal warnings are estimates that can also flag centered instruments. Enable **Key lock** on the decks whose pitch you want to preserve.

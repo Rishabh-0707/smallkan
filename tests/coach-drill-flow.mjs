@@ -174,6 +174,12 @@ export async function verifyCoachFinal(browser, url) {
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await mix(true);
+    await coach
+      .getByText("Previous final mix · 2 / 3", { exact: true })
+      .waitFor();
+    await coach
+      .getByText("Newly passed · EQ handoffs", { exact: true })
+      .waitFor();
 
     await page.reload();
     const final = coach.getByRole("listitem").filter({
@@ -208,8 +214,19 @@ export async function verifyCoachFinal(browser, url) {
       .getByRole("button", { name: "End practice", exact: true })
       .waitFor();
     await coach.getByText("EQ handoffs", { exact: true }).waitFor();
+    await fader.press("Home");
+    await button("Start the first deck").click();
+    await button("Start the incoming deck").click();
+    await button("Capture starting EQ").click();
+    // A rushed fade produces feedback and should still offer a retake.
+    await fader.press("End");
+    await coach.getByText("Try another pass", { exact: true }).waitFor();
+    await button("Retake final mix").click();
+    await coach
+      .getByText("1 of 2 · Beatmatch by ear", { exact: true })
+      .waitFor();
     console.log(
-      "PASS · DJ Coach saved two final scores, restored the history, and opened the drill for the most missed skill.",
+      "PASS · DJ Coach compared final scores, restored history, opened the recommended drill, and returned to the final mix.",
     );
   } finally {
     await page.close();

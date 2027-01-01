@@ -76,6 +76,21 @@ export function MixCoach() {
     );
   } else if (s.coachReport && activeDrill) {
     const next = coachPath.find(({ id }) => s.coachProgress[id].passes === 0);
+    const canRetake = !final && history.length > 0;
+    const previous = final ? history[1] : undefined;
+    const current = final ? history[0] : undefined;
+    const improved = coachPath.filter(
+      ({ id }) =>
+        id !== "final" &&
+        current?.skills?.[id] === true &&
+        previous?.skills?.[id] === false,
+    );
+    const slipped = coachPath.filter(
+      ({ id }) =>
+        id !== "final" &&
+        current?.skills?.[id] === false &&
+        previous?.skills?.[id] === true,
+    );
     step = (
       <>
         <b>
@@ -88,6 +103,17 @@ export function MixCoach() {
         {s.coachReport.score !== undefined && (
           <small>Personal best · {s.coachProgress.final.bestScore} / 3</small>
         )}
+        {previous && <small>Previous final mix · {previous.score} / 3</small>}
+        {improved.length > 0 && (
+          <small>
+            Newly passed · {improved.map(({ title }) => title).join(", ")}
+          </small>
+        )}
+        {slipped.length > 0 && (
+          <small>
+            Passed last time · {slipped.map(({ title }) => title).join(", ")}
+          </small>
+        )}
         <ul className="coach-feedback">
           {s.coachReport.feedback.map((line) => (
             <li key={line}>{line}</li>
@@ -97,11 +123,19 @@ export function MixCoach() {
           <button onClick={() => setCoachMode(activeDrill.id)}>
             {final ? "Repeat challenge" : "Repeat drill"}
           </button>
-          {s.coachReport.passed && next && !recommendation && (
-            <button onClick={() => setCoachMode(next.id)}>
-              Next: {next.title}
+          {canRetake && (
+            <button onClick={() => setCoachMode("final")}>
+              Retake final mix
             </button>
           )}
+          {s.coachReport.passed &&
+            next &&
+            !(canRetake && next.id === "final") &&
+            !recommendation && (
+              <button onClick={() => setCoachMode(next.id)}>
+                Next: {next.title}
+              </button>
+            )}
         </div>
       </>
     );

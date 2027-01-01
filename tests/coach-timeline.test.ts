@@ -36,6 +36,7 @@ it("keeps a missed bass swap unknown and accepts an immediate fader cut", () => 
   capture.sample({ beat: 10, phaseGap: 0.14, bpmGap: 0.1 });
   const timeline = capture.timeline(10, 14);
   expect(readCoachTimeline(timeline)).toEqual({
+    openingBeat: 10,
     duration: 0,
     marker: 4,
     bassSwap: null,

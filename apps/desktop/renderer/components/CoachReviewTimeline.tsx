@@ -5,7 +5,7 @@ import {
 } from "../../../../packages/intelligence/coach-timeline";
 
 export function CoachReviewTimeline({ timeline }: { timeline: CoachTimeline }) {
-  const { duration, marker, bassSwap, points } = timeline;
+  const { openingBeat, duration, marker, bassSwap, points } = timeline;
   const peak = peakCoachDrift(points);
   const from = Math.min(0, marker);
   const to = Math.max(duration, marker, from + 1);
@@ -21,7 +21,7 @@ export function CoachReviewTimeline({ timeline }: { timeline: CoachTimeline }) {
     <section className="coach-timeline" aria-label="Mix review timeline">
       <b>Mix review timeline</b>
       <small>
-        Measured on Deck A’s beatgrid. Positions are relative to fader opening.
+        Bars show how far apart the kicks were. Red marks a gap over 0.15 beats.
       </small>
       <div className="coach-timeline-plot" aria-hidden="true">
         {points.map(({ beat, gap }, index) => (
@@ -42,7 +42,10 @@ export function CoachReviewTimeline({ timeline }: { timeline: CoachTimeline }) {
       <ul className="coach-feedback">
         {markers.map(({ label, beat, type }) => (
           <li key={type} className={`coach-marker ${type}`}>
-            {label} · {beat.toFixed(1)} beats
+            {label} ·{" "}
+            {type === "fader"
+              ? `Deck A beat ${(openingBeat + 1).toFixed(1)}`
+              : `${beat > 0 ? "+" : ""}${beat.toFixed(1)} beats from fader opening`}
           </li>
         ))}
         {bassSwap === null && (

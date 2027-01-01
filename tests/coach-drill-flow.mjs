@@ -178,9 +178,7 @@ export async function verifyCoachFinal(browser, url) {
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await mix(true);
-    await timeline
-      .getByText("Fader opened · 0.0 beats", { exact: true })
-      .waitFor();
+    await timeline.getByText(/^Fader opened · Deck A beat /).waitFor();
     await timeline.getByText(/^Peak drift · /).waitFor();
     await timeline.getByText(/^Bass swapped · /).waitFor();
     await coach

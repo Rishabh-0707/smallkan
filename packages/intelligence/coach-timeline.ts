@@ -7,6 +7,7 @@ interface DriftPoint {
   gap: number;
 }
 export interface CoachTimeline {
+  openingBeat: number;
   duration: number;
   marker: number;
   bassSwap: number | null;
@@ -56,6 +57,7 @@ export class CoachCapture {
 
   timeline(end: number, marker: number): CoachTimeline {
     return {
+      openingBeat: this.start,
       duration: end - this.start,
       marker: marker - this.start,
       bassSwap: this.bassSwap,
@@ -66,8 +68,10 @@ export class CoachCapture {
 
 export function readCoachTimeline(value: unknown): CoachTimeline | null {
   if (!value || typeof value !== "object") return null;
-  const { duration, marker, bassSwap, points } = value as CoachTimeline;
+  const { openingBeat, duration, marker, bassSwap, points } =
+    value as CoachTimeline;
   if (
+    !Number.isFinite(openingBeat) ||
     !Number.isFinite(duration) ||
     duration < 0 ||
     !Number.isFinite(marker) ||
@@ -91,7 +95,7 @@ export function readCoachTimeline(value: unknown): CoachTimeline | null {
       return null;
     clean.push({ beat: point.beat, gap: point.gap });
   }
-  return { duration, marker, bassSwap, points: clean };
+  return { openingBeat, duration, marker, bassSwap, points: clean };
 }
 
 export function peakCoachDrift(points: readonly DriftPoint[]) {

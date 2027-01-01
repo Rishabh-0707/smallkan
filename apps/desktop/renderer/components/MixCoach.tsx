@@ -27,6 +27,7 @@ const scoreDate = new Intl.DateTimeFormat(undefined, {
 });
 
 export function MixCoach() {
+  const [panel, setPanel] = useState("Practice");
   const s = useStudio();
   const [loading, setLoading] = useState(false);
   const { A, B } = audio.channels;
@@ -35,8 +36,12 @@ export function MixCoach() {
   const final = s.coachDrill?.id === "final" ? s.coachDrill : null;
   const result = s.coachResult;
   const history = s.coachProgress.final.history;
-  const showScores = !s.coachMode || (final && s.coachReport);
-  const recommendation = showScores ? recommendFinalDrill(history) : null;
+  const showScores =
+    (!s.coachMode && panel === "Scores") || (final && s.coachReport);
+  const recommendation =
+    showScores || (!s.coachMode && panel === "Practice")
+      ? recommendFinalDrill(history)
+      : null;
   const match = s.coachMode ? coachMatch() : null;
   const matched =
     match && match.bpmGap <= allowedBpmGap && match.phaseGap <= allowedPhaseGap;
@@ -357,8 +362,28 @@ export function MixCoach() {
           controls. The fade is captured locally for replay in this review.
         </small>
       )}
-      {step}
-      {!s.coachMode && <CoachSavedLoops />}
+      {!s.coachMode && (
+        <div
+          className="coach-switch"
+          role="group"
+          aria-label="DJ Coach sections"
+        >
+          {["Practice", "Scores", "Loops"].map((tab) => (
+            <button
+              key={tab}
+              aria-pressed={panel === tab}
+              onClick={() => setPanel(tab)}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+      )}
+      {(s.coachMode || panel === "Practice") && step}
+      {!s.coachMode && panel === "Loops" && <CoachSavedLoops />}
+      {!s.coachMode && panel === "Scores" && !history.length && (
+        <small>Complete a final mix to see your scores here.</small>
+      )}
       {recommendation && (
         <div className="coach-history">
           <b>Recommended drill</b>
@@ -375,7 +400,7 @@ export function MixCoach() {
         </div>
       )}
       {showScores && history.length > 0 && (
-        <details className="coach-history">
+        <details className="coach-history" open={!s.coachMode}>
           <summary>Score history</summary>
           <small>Up to {finalHistoryLimit} final mixes, newest first.</small>
           <ol className="coach-feedback" aria-label="Final challenge scores">
@@ -406,7 +431,7 @@ export function MixCoach() {
           </ol>
         </details>
       )}
-      {!s.coachMode && (
+      {!s.coachMode && panel === "Practice" && (
         <ol className="coach-path" aria-label="DJ Coach practice path">
           {coachPath.map(({ id, title, level }) => {
             const progress = s.coachProgress[id];
@@ -446,7 +471,7 @@ export function MixCoach() {
           })}
         </ol>
       )}
-      {s.coachRuns > 0 && (
+      {panel === "Scores" && !s.coachMode && s.coachRuns > 0 && (
         <small>Mixes reviewed on this device: {s.coachRuns}</small>
       )}
     </section>

@@ -41,7 +41,9 @@ Click anywhere in the timeline’s shaded recording range to replay that moment.
 
 Drag across the shaded area to mark a custom loop. Drag either handle or use the **Loop start** and **Loop end** sliders to adjust the boundaries while it plays.
 
-Name your selected range and choose **Save loop** to keep its audio on this device. Open **Saved review loops** after restarting Smallkan to play it again, repeat it, or choose **Download WAV** to save a file on your computer. The browser demo keeps saved loops in the browser profile used to create them.
+Name your selected range and choose **Save loop** to keep its audio on this device. Open **DJ Coach → Loops** after restarting Smallkan to play it again, repeat it, or choose **Download WAV** to save a file on your computer. The browser demo keeps saved loops in the browser profile used to create them.
+
+Choose **Export all** in **Loops** to download a single `.skloops` backup with names and WAV audio. Use **Import backup** on the other device or in the desktop app to merge it into your library. Existing loop IDs are skipped. A backup that would exceed 20 loops or 96 MiB is rejected as a whole.
 
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 

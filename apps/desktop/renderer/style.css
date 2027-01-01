@@ -1087,15 +1087,83 @@ td:last-child {
   font-size: 11px;
   line-height: 1.45;
 }
+.coach-switch, .coach-transfer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #111916;
+  border-radius: 7px;
+  gap: 3px;
+  padding: 3px;
+}
+.coach-switch button {
+  background: transparent;
+  border-color: transparent;
+  font-size: 11px;
+  color: var(--muted);
+}
+.coach-switch button[aria-pressed="true"] {
+  background: var(--lime);
+  color: #152014;
+  font-weight: 700;
+}
+.coach-transfer {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 8px 0;
+}
+.coach-transfer button, .coach-loop-list button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  font-size: 11px;
+}
+.coach-loop-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 290px;
+  overflow-y: auto;
+}
+.coach-loop-list li {
+  padding: 8px;
+  border-left: 3px solid var(--lime);
+  border-radius: 4px;
+  background: #151c19;
+  margin-bottom: 5px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.coach-loop-list .recommend-actions {
+  margin: 5px 0 0;
+}
 .coach-path {
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   display: grid;
   gap: 7px;
 }
+.coach-path > li {
+  padding: 8px;
+  border-radius: 6px;
+  background: #131b18;
+  border-top: 2px solid #82bce0;
+  overflow-wrap: anywhere;
+}
+.coach-path > li:last-child { border-color: var(--lime); }
+.coach-path > li:has(details[open]) { grid-column: 1 / -1; }
 .coach-path button {
-  font-size: 11px;
-  margin-right: 5px;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 0;
+  text-align: left;
+  color: #f4f8ed;
+  background: transparent;
+  border: none;
+  white-space: normal;
+  width: 100%;
 }
 .coach-path small {
   display: block;

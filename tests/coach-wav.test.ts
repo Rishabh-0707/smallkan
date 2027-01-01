@@ -24,3 +24,34 @@ it("writes only the selected PCM frames with both channels and a valid WAV heade
   expect(() => encodeCoachWav(buffer, 0, 0)).toThrow(/no audio/);
   expect(coachLoopFilename("../\\*")).toBe("smallkan-review-loop.wav");
 });
+
+it("round-trips named loops and rejects corrupt or incomplete audio", async () => {
+  const { exportCoachLoops, readCoachBackup } =
+    await import("../packages/intelligence/coach-loop-library");
+  const clip = encodeCoachWav(
+    {
+      sampleRate: 8000,
+      numberOfChannels: 1,
+      length: 4,
+      getChannelData: () => Float32Array.of(0, 0.2, 0.4, -0.5),
+    },
+    0,
+    4 / 8000,
+  );
+  const loops = ["Intro 🎧", "Break"].map((name) => ({
+    id: crypto.randomUUID(),
+    name,
+    createdAt: Date.now(),
+    ...clip,
+  }));
+  const backup = await exportCoachLoops(loops);
+  const restored = await readCoachBackup(backup);
+  expect(restored.map((loop) => loop.name)).toEqual(["Intro 🎧", "Break"]);
+  expect(await restored[1].wav.arrayBuffer()).toEqual(
+    await clip.wav.arrayBuffer(),
+  );
+  const bytes = new Uint8Array(await backup.arrayBuffer());
+  bytes[bytes.length - 1] ^= 1;
+  await expect(readCoachBackup(new Blob([bytes]))).rejects.toThrow();
+  await expect(readCoachBackup(backup.slice(0, -1))).rejects.toThrow();
+});

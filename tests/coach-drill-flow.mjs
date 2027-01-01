@@ -318,7 +318,7 @@ export async function verifyCoachFinal(browser, url, reopenContext) {
     await final.getByText("Latest score · 3 / 3", { exact: true }).waitFor();
     await final.getByText(/EQ handoff · Passed/).waitFor();
     await timeline.getByText(/^Bass swapped · /).waitFor();
-    await coach.getByText("Score history", { exact: true }).click();
+    await button("Scores").click();
     const scores = coach.getByRole("list", { name: "Final challenge scores" });
     const rows = scores.locator(":scope > li");
     assert.equal(await rows.count(), 2);
@@ -371,8 +371,11 @@ export async function verifyCoachFinal(browser, url, reopenContext) {
     await reopened.getByText("Workspace ready", { exact: true }).waitFor();
     const savedCoach = reopened.getByRole("region", { name: "DJ Coach" });
     await savedCoach
-      .getByText("Saved review loops (1)", { exact: true })
+      .getByRole("button", { name: "Loops", exact: true })
       .click();
+    await savedCoach
+      .getByText("Saved review loops (1)", { exact: true })
+      .waitFor();
     const saved = savedCoach
       .getByRole("listitem")
       .filter({ hasText: "Bass handoff review" });
@@ -396,6 +399,20 @@ export async function verifyCoachFinal(browser, url, reopenContext) {
       wav.subarray(44).some((byte) => byte !== 0),
       "The downloaded loop must contain mix audio",
     );
+    const backupReady = reopened.waitForEvent("download");
+    await savedCoach.getByRole("button", { name: "Export all" }).click();
+    const backup = await backupReady;
+    const backupBytes = [];
+    for await (const chunk of await backup.createReadStream())
+      backupBytes.push(chunk);
+    const file = {
+      name: backup.suggestedFilename(),
+      mimeType: "application/octet-stream",
+      buffer: Buffer.concat(backupBytes),
+    };
+    const importFile = savedCoach.getByLabel("Loop backup file");
+    await importFile.setInputFiles(file);
+    await savedCoach.getByText("Imported 0 · Skipped 1 duplicates").waitFor();
     await saved.getByRole("button", { name: "Remove", exact: true }).click();
     await saved.getByRole("button", { name: "Cancel removal" }).click();
     await saved.getByRole("button", { name: "Download WAV" }).waitFor();
@@ -405,8 +422,23 @@ export async function verifyCoachFinal(browser, url, reopenContext) {
       .getByText("Removed Bass handoff review.", { exact: true })
       .waitFor();
     await saved.waitFor({ state: "detached" });
+    await importFile.setInputFiles(file);
+    await savedCoach.getByText("Imported 1 · Skipped 0 duplicates").waitFor();
+    await reopened.reload();
+    await savedCoach
+      .getByRole("button", { name: "Loops", exact: true })
+      .click();
+    const restoredReady = reopened.waitForEvent("download");
+    await saved.getByRole("button", { name: "Download WAV" }).click();
+    const restored = await restoredReady;
+    const restoredBytes = [];
+    for await (const chunk of await restored.createReadStream())
+      restoredBytes.push(chunk);
+    assert.ok(Buffer.concat(restoredBytes).equals(wav));
+    await saved.getByRole("button", { name: "Repeat saved loop" }).click();
+    await savedCoach.getByRole("button", { name: "Stop replay" }).click();
     console.log(
-      "PASS · DJ Coach edited a running loop, saved its audio, reopened the saved loop, and downloaded non-silent WAV audio.",
+      "PASS · DJ Coach edited a running loop, exported and restored a named loop, skipped duplicates and verified identical WAV bytes.",
     );
   } finally {
     await context.close();

@@ -61,6 +61,8 @@ import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
 import { CoachCapture, coachExcerpt, coachLoopExcerpt, interpolateReplay, peakCoachDrift, type CoachExcerpt, type CoachLoopRange, type CoachReplayAnchor } from "../../../packages/intelligence/coach-timeline";
 import { coachRecordingSeconds } from "../../../packages/audio-engine/coach-recording";
+import { encodeCoachWav } from "../../../packages/audio-engine/coach-wav";
+import { coachLoopNameLimit, storeCoachLoop, type SavedCoachLoop } from "../../../packages/intelligence/coach-loop-library";
 import {
   choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
   type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun, type EqRun,
@@ -749,12 +751,14 @@ let reviewAudio: {
   anchors: CoachReplayAnchor[];
 } | null = null;
 let playingExcerpt: ReturnType<typeof audio.playCoachExcerpt> | null = null;
+let editingReplay = false;
 let replayRequest = 0;
 
 export function stopCoachReplay() {
   replayRequest++;
   playingExcerpt?.stop();
   playingExcerpt = null;
+  editingReplay = false;
   if (state().coachReplayPlaying) patch({ coachReplayPlaying: null });
 }
 
@@ -764,7 +768,7 @@ export function coachReplayBlocked() {
 }
 
 export function updateCoachReplayLoop(selection: CoachLoopRange) {
-  if (state().coachReplayPlaying !== "loop" || !reviewAudio) return;
+  if (!editingReplay || state().coachReplayPlaying !== "loop" || !reviewAudio) return;
   const range = coachLoopExcerpt(reviewAudio.anchors, reviewAudio.buffer.duration, selection);
   if (range) playingExcerpt?.setLoopRange(range.start, range.duration);
 }
@@ -784,17 +788,54 @@ export async function playCoachReplay(selection: CoachExcerpt | number | CoachLo
   try {
     if (audio.ctx.state !== "running") await audio.resumeAudio();
     if (request !== replayRequest || reviewAudio !== review || coachReplayBlocked()) return;
-    const excerpt = audio.playCoachExcerpt(review.buffer, range.start, range.duration, loop, () => {
-      if (playingExcerpt === excerpt) {
-        playingExcerpt = null;
-        patch({ coachReplayPlaying: null });
-      }
-    });
-    playingExcerpt = excerpt;
-    patch({ coachReplayPlaying: loop ? "loop" : "once" });
+    startCoachExcerpt(review.buffer, range.start, range.duration, loop, true);
   } catch (error) {
     notify(message(error));
   }
+}
+
+function startCoachExcerpt(buffer: AudioBuffer, offset: number, duration: number, loop: boolean, editable: boolean) {
+  const excerpt = audio.playCoachExcerpt(buffer, offset, duration, loop, () => {
+    if (playingExcerpt === excerpt) {
+      playingExcerpt = null;
+      editingReplay = false;
+      patch({ coachReplayPlaying: null });
+    }
+  });
+  playingExcerpt = excerpt;
+  editingReplay = editable;
+  patch({ coachReplayPlaying: loop ? "loop" : "once" });
+}
+
+export async function playSavedCoachLoop(wav: Blob, loop: boolean) {
+  if (coachReplayBlocked()) return;
+  stopCoachReplay();
+  const request = replayRequest;
+  try {
+    if (audio.ctx.state !== "running") await audio.resumeAudio();
+    const buffer = await audio.ctx.decodeAudioData(await wav.arrayBuffer());
+    if (request !== replayRequest || coachReplayBlocked()) return;
+    startCoachExcerpt(buffer, 0, buffer.duration, loop, false);
+  } catch (error) {
+    if (request === replayRequest) notify(message(error));
+  }
+}
+
+export async function saveCoachReviewLoop(name: string, selection: CoachLoopRange) {
+  const review = reviewAudio;
+  const title = name.trim();
+  if (!title || title.length > coachLoopNameLimit) throw Error("Enter a name for the loop.");
+  const range = review && coachLoopExcerpt(review.anchors, review.buffer.duration, selection);
+  if (!review || !range) throw Error("Select a recorded loop range to save.");
+  const clip = encodeCoachWav(review.buffer, range.start, range.duration);
+  const saved: SavedCoachLoop = {
+    id: globalThis.crypto.randomUUID(),
+    name: title,
+    createdAt: Date.now(),
+    ...clip,
+  };
+  await storeCoachLoop(saved);
+  return saved;
 }
 
 function stopCoachCapture() {
@@ -1303,7 +1344,11 @@ export function downloadPatternMidi() {
 }
 
 function downloadMidi(bytes: Uint8Array<ArrayBuffer>, name: string) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/midi" }));
+  downloadBlob(new Blob([bytes], { type: "audio/midi" }), name);
+}
+
+export function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

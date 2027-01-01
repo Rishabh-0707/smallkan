@@ -91,10 +91,12 @@ export async function verifyCoachDrills(browser, url) {
   }
 }
 
-export async function verifyCoachFinal(browser, url) {
-  const page = await browser.newPage({
+export async function verifyCoachFinal(browser, url, reopenContext) {
+  let context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
+    acceptDownloads: true,
   });
+  const page = await context.newPage();
   try {
     await page.addInitScript(() => {
       const start = AudioBufferSourceNode.prototype.start;
@@ -258,6 +260,13 @@ export async function verifyCoachFinal(browser, url) {
       .getByRole("slider", { name: "Loop end", exact: true })
       .press("ArrowRight");
     assert.ok((await loopSource()).at(-1)[1] > updated.at(-1)[1]);
+    await timeline
+      .getByRole("textbox", { name: "Loop name" })
+      .fill("Bass handoff review");
+    await button("Save loop").click();
+    await timeline
+      .getByText("Saved Bass handoff review.", { exact: true })
+      .waitFor();
     // An excerpt is at most four seconds. Playback should still be active after that.
     await page.waitForTimeout(4300);
     assert.equal(await button("Stop replay").isVisible(), true);
@@ -329,7 +338,9 @@ export async function verifyCoachFinal(browser, url) {
       .getByRole("button", { name: "End practice", exact: true })
       .waitFor();
     await coach.getByText("EQ handoffs", { exact: true }).waitFor();
-    await fader.press("Home");
+    const resetFader = button("Set crossfader to A");
+    await resetFader.or(button("Start the first deck")).waitFor();
+    if (await resetFader.isVisible()) await resetFader.click();
     await button("Start the first deck").click();
     await button("Start the incoming deck").click();
     await button("Capture starting EQ").click();
@@ -352,10 +363,52 @@ export async function verifyCoachFinal(browser, url) {
         .click();
     await replayDrift.click();
     await button("Stop replay").click();
+    await page.close();
+
+    if (reopenContext) context = await reopenContext(context);
+    const reopened = await context.newPage();
+    await reopened.goto(url);
+    await reopened.getByText("Workspace ready", { exact: true }).waitFor();
+    const savedCoach = reopened.getByRole("region", { name: "DJ Coach" });
+    await savedCoach
+      .getByText("Saved review loops (1)", { exact: true })
+      .click();
+    const saved = savedCoach
+      .getByRole("listitem")
+      .filter({ hasText: "Bass handoff review" });
+    await saved.getByRole("button", { name: "Repeat saved loop" }).click();
+    await savedCoach.getByRole("button", { name: "Stop replay" }).click();
+    const downloadReady = reopened.waitForEvent("download");
+    await saved.getByRole("button", { name: "Download WAV" }).click();
+    const download = await downloadReady;
+    assert.equal(
+      download.suggestedFilename(),
+      "smallkan-Bass handoff review.wav",
+    );
+    const chunks = [];
+    for await (const chunk of await download.createReadStream())
+      chunks.push(chunk);
+    const wav = Buffer.concat(chunks);
+    assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+    assert.equal(wav.toString("ascii", 8, 12), "WAVE");
+    assert.equal(wav.readUInt32LE(40), wav.length - 44);
+    assert.ok(
+      wav.subarray(44).some((byte) => byte !== 0),
+      "The downloaded loop must contain mix audio",
+    );
+    await saved.getByRole("button", { name: "Remove", exact: true }).click();
+    await saved.getByRole("button", { name: "Cancel removal" }).click();
+    await saved.getByRole("button", { name: "Download WAV" }).waitFor();
+    await saved.getByRole("button", { name: "Remove", exact: true }).click();
+    await saved.getByRole("button", { name: "Confirm removal" }).click();
+    await savedCoach
+      .getByText("Removed Bass handoff review.", { exact: true })
+      .waitFor();
+    await saved.waitFor({ state: "detached" });
     console.log(
-      "PASS · DJ Coach replayed a clicked point, looped the selection, and preserved paused decks and review history.",
+      "PASS · DJ Coach edited a running loop, saved its audio, reopened the saved loop, and downloaded non-silent WAV audio.",
     );
   } finally {
-    await page.close();
+    await context.close();
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { CoachSavedLoops } from "./CoachSavedLoops";
 import {
   coachPhaseLimit,
   peakCoachDrift,
@@ -314,6 +315,7 @@ export function CoachReviewTimeline({
           {coachReplayPlaying === "loop" && (
             <small role="status">Looping review excerpt</small>
           )}
+          <CoachSavedLoops inReview range={loopRange} />
         </>
       )}
     </section>

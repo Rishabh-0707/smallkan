@@ -6,6 +6,7 @@ import {
 } from "../../../../packages/intelligence/coach-drills";
 import { CoachDrillStep } from "./CoachDrillStep";
 import { CoachReviewTimeline } from "./CoachReviewTimeline";
+import { CoachSavedLoops } from "./CoachSavedLoops";
 import {
   audio,
   canStageCopilotTrack,
@@ -357,6 +358,7 @@ export function MixCoach() {
         </small>
       )}
       {step}
+      {!s.coachMode && <CoachSavedLoops />}
       {recommendation && (
         <div className="coach-history">
           <b>Recommended drill</b>

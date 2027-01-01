@@ -59,7 +59,7 @@ import {
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
-import { CoachCapture, coachExcerpt, interpolateReplay, peakCoachDrift, type CoachExcerpt, type CoachReplayAnchor } from "../../../packages/intelligence/coach-timeline";
+import { CoachCapture, coachExcerpt, coachLoopExcerpt, interpolateReplay, peakCoachDrift, type CoachExcerpt, type CoachLoopRange, type CoachReplayAnchor } from "../../../packages/intelligence/coach-timeline";
 import { coachRecordingSeconds } from "../../../packages/audio-engine/coach-recording";
 import {
   choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
@@ -748,13 +748,13 @@ let reviewAudio: {
   ranges: Record<CoachExcerpt, ReturnType<typeof coachExcerpt>>;
   anchors: CoachReplayAnchor[];
 } | null = null;
-let stopExcerpt: (() => void) | null = null;
+let playingExcerpt: ReturnType<typeof audio.playCoachExcerpt> | null = null;
 let replayRequest = 0;
 
 export function stopCoachReplay() {
   replayRequest++;
-  stopExcerpt?.();
-  stopExcerpt = null;
+  playingExcerpt?.stop();
+  playingExcerpt = null;
   if (state().coachReplayPlaying) patch({ coachReplayPlaying: null });
 }
 
@@ -763,27 +763,34 @@ export function coachReplayBlocked() {
     audio.sequence || audio.metronome;
 }
 
-export async function playCoachReplay(selection: CoachExcerpt | number, loop = false) {
+export function updateCoachReplayLoop(selection: CoachLoopRange) {
+  if (state().coachReplayPlaying !== "loop" || !reviewAudio) return;
+  const range = coachLoopExcerpt(reviewAudio.anchors, reviewAudio.buffer.duration, selection);
+  if (range) playingExcerpt?.setLoopRange(range.start, range.duration);
+}
+
+export async function playCoachReplay(selection: CoachExcerpt | number | CoachLoopRange, loop = false) {
   const review = reviewAudio;
   if (!review || coachReplayBlocked()) return;
   const moment = typeof selection === "number"
     ? interpolateReplay(review.anchors, "beat", selection) : null;
   const range = typeof selection === "number"
     ? moment === null ? null : coachExcerpt(review.buffer.duration, moment)
-    : review.ranges[selection];
+    : typeof selection === "string" ? review.ranges[selection]
+    : coachLoopExcerpt(review.anchors, review.buffer.duration, selection);
   if (!range) return;
   stopCoachReplay();
   const request = replayRequest;
   try {
     if (audio.ctx.state !== "running") await audio.resumeAudio();
     if (request !== replayRequest || reviewAudio !== review || coachReplayBlocked()) return;
-    const stop = audio.playCoachExcerpt(review.buffer, range.start, range.duration, loop, () => {
-      if (stopExcerpt === stop) {
-        stopExcerpt = null;
+    const excerpt = audio.playCoachExcerpt(review.buffer, range.start, range.duration, loop, () => {
+      if (playingExcerpt === excerpt) {
+        playingExcerpt = null;
         patch({ coachReplayPlaying: null });
       }
     });
-    stopExcerpt = stop;
+    playingExcerpt = excerpt;
     patch({ coachReplayPlaying: loop ? "loop" : "once" });
   } catch (error) {
     notify(message(error));

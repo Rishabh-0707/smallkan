@@ -2109,13 +2109,22 @@ export class WebAudioEngine implements AudioEngine {
       source.disconnect();
       ended();
     };
+    const setLoopRange = (offset: number, length: number) => {
+      const end = Math.min(offset + length, buffer.duration);
+      if (offset >= source.loopEnd) {
+        source.loopEnd = end;
+        source.loopStart = offset;
+      } else {
+        source.loopStart = offset;
+        source.loopEnd = end;
+      }
+    };
     if (loop) {
       source.loop = true;
-      source.loopStart = start;
-      source.loopEnd = Math.min(start + duration, buffer.duration);
+      setLoopRange(start, duration);
       source.start(0, start);
     } else source.start(0, start, duration);
-    return () => source.stop();
+    return { stop: () => source.stop(), setLoopRange };
   }
   async dispose() {
     this.cancelHandoff();

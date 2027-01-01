@@ -109,6 +109,23 @@ export interface CoachReplayAnchor {
   seconds: number;
 }
 
+export interface CoachLoopRange {
+  start: number;
+  end: number;
+}
+
+export function coachLoopExcerpt(
+  anchors: readonly CoachReplayAnchor[],
+  bufferDuration: number,
+  range: CoachLoopRange,
+) {
+  const start = interpolateReplay(anchors, "beat", range.start);
+  const end = interpolateReplay(anchors, "beat", range.end);
+  if (start === null || end === null) return null;
+  const duration = Math.min(end, bufferDuration) - start;
+  return duration >= 0.03 ? { start, duration } : null;
+}
+
 export function interpolateReplay(
   anchors: readonly CoachReplayAnchor[],
   axis: keyof CoachReplayAnchor,

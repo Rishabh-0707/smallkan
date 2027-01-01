@@ -96,6 +96,14 @@ export async function verifyCoachFinal(browser, url) {
     viewport: { width: 1440, height: 1000 },
   });
   try {
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      window.reviewLoopSources = [];
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.loop) window.reviewLoopSources.push(this);
+        return start.apply(this, args);
+      };
+    });
     await page.goto(url);
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     const coach = page.getByRole("region", { name: "DJ Coach" });
@@ -215,10 +223,41 @@ export async function verifyCoachFinal(browser, url) {
     await button("Stop replay").waitFor();
     assert.ok(Number(await cursor.inputValue()) > 0);
     await cursor.press("ArrowLeft");
+    const dragBeat = async (from, to) => {
+      const coverage = await timeline
+        .locator(".coach-replay-coverage")
+        .boundingBox();
+      assert.ok(coverage);
+      const y = coverage.y + coverage.height / 2;
+      await page.mouse.move(coverage.x + from * coverage.width, y);
+      await page.mouse.down();
+      await page.mouse.move(coverage.x + to * coverage.width, y, { steps: 8 });
+      await page.mouse.up();
+    };
+    await dragBeat(0.18, 0.78);
     await button("Loop selection").click();
     await timeline
       .getByText("Looping review excerpt", { exact: true })
       .waitFor();
+    const loopSource = () =>
+      page.evaluate(() =>
+        window.reviewLoopSources.map(({ loopStart, loopEnd }) => [
+          loopStart,
+          loopEnd,
+        ]),
+      );
+    const initial = (await loopSource()).at(-1);
+    const sourceCount = (await loopSource()).length;
+    await dragBeat(0.18, 0.3);
+    await dragBeat(0.78, 0.67);
+    const updated = await loopSource();
+    assert.equal(updated.length, sourceCount);
+    assert.ok(updated.at(-1)[0] > initial[0]);
+    assert.ok(updated.at(-1)[1] < initial[1]);
+    await page
+      .getByRole("slider", { name: "Loop end", exact: true })
+      .press("ArrowRight");
+    assert.ok((await loopSource()).at(-1)[1] > updated.at(-1)[1]);
     // An excerpt is at most four seconds. Playback should still be active after that.
     await page.waitForTimeout(4300);
     assert.equal(await button("Stop replay").isVisible(), true);

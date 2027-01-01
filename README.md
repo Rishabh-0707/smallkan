@@ -39,6 +39,8 @@ Pause the decks and stop the sequencer or metronome to replay the widest beat ga
 
 Click anywhere in the timeline’s shaded recording range to replay that moment. Use the replay position slider to select a beat with the keyboard, then choose **Replay selection** or **Loop selection**. **Stop replay** ends playback.
 
+Drag across the shaded area to mark a custom loop. Drag either handle or use the **Loop start** and **Loop end** sliders to adjust the boundaries while it plays.
+
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 
 Open **Review blend** to compare the two loaded tracks, audition a phrase-aware transition, and schedule it at the reviewed cue. Copilot uses decoded audio and beatgrids to suggest entry timing, flag potential bass and vocal overlap, and offer cleaner cues or a temporary bass cut. Vocal warnings are estimates that can also flag centered instruments. Enable **Key lock** on the decks whose pitch you want to preserve.

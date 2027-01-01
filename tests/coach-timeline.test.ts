@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   CoachCapture,
   coachExcerpt,
+  coachLoopExcerpt,
   coachSampleLimit,
   interpolateReplay,
   peakCoachDrift,
@@ -20,6 +21,15 @@ it("maps review beats to the recorded clock across tempo changes", () => {
   expect(interpolateReplay(anchors, "beat", 8)).toBe(3);
   expect(interpolateReplay(anchors, "beat", 9)).toBeNull();
   expect(interpolateReplay(anchors, "beat", -1)).toBeNull();
+  expect(coachLoopExcerpt(anchors, 3, { start: 2, end: 6 })).toEqual({
+    start: 1,
+    duration: 1.5,
+  });
+  expect(
+    coachLoopExcerpt(anchors, 2.9, { start: 6, end: 8 })?.duration,
+  ).toBeCloseTo(0.4);
+  expect(coachLoopExcerpt(anchors, 3, { start: 4, end: 4 })).toBeNull();
+  expect(coachLoopExcerpt(anchors, 3, { start: 2, end: 9 })).toBeNull();
 });
 
 it("clips replay excerpts to recorded audio and skips moments outside the capture", () => {

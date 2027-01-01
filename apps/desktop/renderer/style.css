@@ -1154,6 +1154,8 @@ div.coach-history {
 .coach-timeline .bass { color: #e0a1f3; }
 .coach-timeline-plot.can-replay {
   cursor: crosshair;
+  touch-action: none;
+  user-select: none;
 }
 .coach-replay-coverage {
   position: absolute;
@@ -1169,6 +1171,22 @@ div.coach-history {
 }
 .coach-replay-selection input {
   width: 100%;
+}
+.coach-loop-range {
+  position: absolute;
+  inset-block: 0;
+  background: rgb(224 161 243 / 25%);
+  pointer-events: none;
+}
+.coach-timeline-plot .coach-loop-handle {
+  height: 100%;
+  width: 10px;
+  cursor: ew-resize;
+  background: linear-gradient(90deg, transparent 35%, #e0a1f3 35% 65%, transparent 65%);
+}
+.coach-loop-controls {
+  display: grid;
+  gap: 5px;
 }
 .copilot-field select,
 .copilot-choice {

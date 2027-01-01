@@ -133,7 +133,9 @@ try {
   await rehearsalFader.press("End");
   await coach.getByText("Mixes reviewed on this device: 2", { exact: true }).waitFor();
   await coachPage.reload();
+  await coach.getByRole("button", { name: "Scores", exact: true }).click();
   await coach.getByText("Mixes reviewed on this device: 2", { exact: true }).waitFor();
+  await coach.getByRole("button", { name: "Practice", exact: true }).click();
   await coach.getByRole("button", { name: "Start guided mix" }).waitFor();
   await coachPage.close();
   console.log("PASS · DJ Coach guides real actions, reviews a rushed blend, and preserves rehearsal history.");

@@ -471,7 +471,7 @@ export function MixCoach() {
           })}
         </ol>
       )}
-      {panel === "Scores" && !s.coachMode && s.coachRuns > 0 && (
+      {(result || (panel === "Scores" && !s.coachMode)) && s.coachRuns > 0 && (
         <small>Mixes reviewed on this device: {s.coachRuns}</small>
       )}
     </section>

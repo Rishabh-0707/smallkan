@@ -167,6 +167,10 @@ export async function verifyCoachFinal(browser, url) {
 
     const suggested = button("Practice EQ handoffs");
     await mix(false);
+    const timeline = coach.getByRole("region", { name: "Mix review timeline" });
+    await timeline
+      .getByText("Bass swap wasn’t detected during the fade.", { exact: true })
+      .waitFor();
     await suggested.waitFor();
     await coach
       .getByText("You missed this skill in 1 of 1 scored mix.", { exact: true })
@@ -174,6 +178,11 @@ export async function verifyCoachFinal(browser, url) {
     await page.reload();
     await page.getByText("Workspace ready", { exact: true }).waitFor();
     await mix(true);
+    await timeline
+      .getByText("Fader opened · 0.0 beats", { exact: true })
+      .waitFor();
+    await timeline.getByText(/^Peak drift · /).waitFor();
+    await timeline.getByText(/^Bass swapped · /).waitFor();
     await coach
       .getByText("Previous final mix · 2 / 3", { exact: true })
       .waitFor();
@@ -194,6 +203,7 @@ export async function verifyCoachFinal(browser, url) {
     await final.getByText("Last review", { exact: true }).click();
     await final.getByText("Latest score · 3 / 3", { exact: true }).waitFor();
     await final.getByText(/EQ handoff · Passed/).waitFor();
+    await timeline.getByText(/^Bass swapped · /).waitFor();
     await coach.getByText("Score history", { exact: true }).click();
     const scores = coach.getByRole("list", { name: "Final challenge scores" });
     const rows = scores.locator(":scope > li");

@@ -5,6 +5,7 @@ import {
   recommendFinalDrill,
 } from "../../../../packages/intelligence/coach-drills";
 import { CoachDrillStep } from "./CoachDrillStep";
+import { CoachReviewTimeline } from "./CoachReviewTimeline";
 import {
   audio,
   canStageCopilotTrack,
@@ -119,6 +120,9 @@ export function MixCoach() {
             <li key={line}>{line}</li>
           ))}
         </ul>
+        {s.coachReport.timeline && (
+          <CoachReviewTimeline timeline={s.coachReport.timeline} />
+        )}
         <div className="recommend-actions">
           <button onClick={() => setCoachMode(activeDrill.id)}>
             {final ? "Repeat challenge" : "Repeat drill"}
@@ -428,6 +432,11 @@ export function MixCoach() {
                         <li key={line}>{line}</li>
                       ))}
                     </ul>
+                    {progress.latest.timeline && (
+                      <CoachReviewTimeline
+                        timeline={progress.latest.timeline}
+                      />
+                    )}
                   </details>
                 )}
               </li>

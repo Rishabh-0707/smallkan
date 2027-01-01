@@ -59,6 +59,7 @@ import {
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
+import { CoachCapture, peakCoachDrift } from "../../../packages/intelligence/coach-timeline";
 import {
   choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
   type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun, type EqRun,
@@ -298,6 +299,7 @@ export function armQueue(
 const preloadTimer = setInterval(() => void preloadedQueue.tick(), 100);
 window.addEventListener("beforeunload", () => {
   clearInterval(preloadTimer);
+  stopCoachCapture();
   preloadedQueue.arm(null);
 });
 audio.onTransportEnd = (id) => {
@@ -689,12 +691,14 @@ export function cancelFade() {
   if (state().transitioning) patch({ transitioning: false });
 }
 export function setCoachMode(coachMode: CoachMode | null) {
+  stopCoachCapture();
   const coachDrill = coachMode && coachMode !== "guided" && coachMode !== "ear"
     ? startDrill(coachMode) : null;
   patch({ coachMode, coachDrill, coachAttempt: null, coachResult: null, coachReport: null });
 }
 
 function resetCoachAttempt(trackChanged = false) {
+  stopCoachCapture();
   const { coachAttempt, coachDrill: drill, coachReport } = state();
   if (coachReport) return;
   if (drill?.id === "beatmatch" && drill.start) {
@@ -717,6 +721,24 @@ export function coachMatch() {
     { track: A.track, position: A.audiblePositionAt(now), rate: A.currentRate },
     { track: B.track, position: B.audiblePositionAt(now), rate: B.currentRate },
   );
+}
+
+let coachCapture: CoachCapture | null = null;
+let coachSampling: ReturnType<typeof setInterval> | undefined;
+function stopCoachCapture() {
+  clearInterval(coachSampling);
+  coachSampling = undefined;
+  coachCapture = null;
+}
+
+function startCoachCapture(beat: number) {
+  const capture = new CoachCapture(beat);
+  coachCapture = capture;
+  coachSampling = setInterval(() => {
+    const match = coachMatch();
+    if (match) capture.sample(match);
+  }, 100);
+  return capture;
 }
 
 function markEarWork(action: "manualTempo" | "manualCue" | "assisted") {
@@ -770,6 +792,7 @@ export function armCoachHandoff() {
   }
   const target = choosePhraseTarget(match.beat, beatAt(A.track, A.buffer.duration), audio.deckPhraseBeats("A"));
   if (!target) return notify("There is no marker ahead with a full bar left. Rewind Deck A and try again.");
+  stopCoachCapture();
   patch({ coachAttempt: null, coachDrill: drill.id === "final"
     ? { ...drill, handoff: { target, evidence } }
     : { id: "phrase", target } });
@@ -798,8 +821,21 @@ function coachFader(previousCross: number) {
   if (drill?.id === "final" && drill.handoff && drill.beatmatch) {
     const { target } = drill.handoff;
     const evidence = updateEq(drill.handoff.evidence);
-    if (result) saveDrillReport("final", reviewFinal(drill.beatmatch, target, evidence, result, B.settings.low));
-    else patch({ coachAttempt: attempt, coachDrill: { ...drill, handoff: { target, evidence } } });
+    const mix = result ?? attempt;
+    if (mix) {
+      const capture = coachCapture ?? startCoachCapture(mix.startBeat);
+      capture.sample(match);
+      if (evidence.bassSwap && !drill.handoff.evidence.bassSwap)
+        capture.bassSwap = match.beat - mix.startBeat;
+      if (result) {
+        const timeline = capture.timeline(result.lastBeat, target.beat);
+        const measured = { ...result, bpmGap: capture.bpmGap, phaseGap: peakCoachDrift(timeline.points).gap };
+        stopCoachCapture();
+        saveDrillReport("final", { ...reviewFinal(drill.beatmatch, target, evidence, measured, B.settings.low), timeline });
+        return;
+      }
+    } else stopCoachCapture();
+    patch({ coachAttempt: attempt, coachDrill: { ...drill, handoff: { target, evidence } } });
   } else if (drill?.id === "phrase" && drill.target && result) {
     saveDrillReport("phrase", reviewPhrase(drill.target, result.startBeat, result.lastBeat));
   } else if (drill?.id === "eq" && drill.evidence) {

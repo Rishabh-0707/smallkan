@@ -1124,6 +1124,34 @@ div.coach-history {
   list-style: none;
   padding: 0;
 }
+.coach-timeline {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.coach-timeline-plot {
+  position: relative;
+  height: 54px;
+  margin: 0 3px;
+  background: #171d17;
+  border-bottom: 1px solid var(--line);
+}
+.coach-timeline-plot i,
+.coach-timeline-plot span {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+}
+.coach-timeline-plot span {
+  height: 100%;
+  background: currentColor;
+}
+.coach-timeline-plot .aligned { background: #8caa79; }
+.coach-timeline-plot .drift { background: #ff8181; }
+.coach-timeline .target { color: #f7ca72; }
+.coach-timeline .fader { color: #92c0ff; }
+.coach-timeline .bass { color: #e0a1f3; }
 .copilot-field select,
 .copilot-choice {
   min-width: 0;

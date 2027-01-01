@@ -1,4 +1,10 @@
 import type { MixAttempt } from "./mix-coach";
+import {
+  coachBpmLimit as bpmLimit,
+  coachPhaseLimit as phaseLimit,
+  readCoachTimeline,
+  type CoachTimeline,
+} from "./coach-timeline";
 
 export const coachPath = [
   { id: "beatmatch", title: "Beatmatching by ear", level: "Beginner" },
@@ -15,8 +21,6 @@ interface FinalScore {
   skills: FinalSkills | null;
 }
 
-const bpmLimit = 0.6;
-const phaseLimit = 0.15;
 export const finalHistoryLimit = 20;
 const finalSkills = coachPath.filter((drill) => drill.id !== "final");
 
@@ -25,6 +29,7 @@ export interface DrillReport {
   feedback: string[];
   score?: number;
   skills?: FinalSkills;
+  timeline?: CoachTimeline;
 }
 interface DrillRecord {
   attempts: number;
@@ -85,6 +90,8 @@ export function readDrillProgress(value: unknown): DrillProgress {
     const record = input[id];
     const attempts = count(record?.attempts);
     const report = record?.latest;
+    const timeline =
+      id === "final" ? readCoachTimeline(report?.timeline) : null;
     const skills = validScore(report?.score)
       ? readSkills(report?.skills, report.score)
       : null;
@@ -104,6 +111,7 @@ export function readDrillProgress(value: unknown): DrillProgress {
                 score: report.score,
                 feedback: report.feedback,
                 ...(skills && { skills }),
+                ...(timeline && { timeline }),
               }
             : null
         : null;
@@ -380,7 +388,7 @@ export function reviewFinal(
     feedback: [
       `Beatmatching · ${earPassed ? "Passed" : "Keep practicing"}. ${
         beatmatch.passed
-          ? `Largest sampled gap during the fade was ${mix.bpmGap.toFixed(1)} BPM and ${mix.phaseGap.toFixed(2)} beats.${aligned ? "" : " Line up the kicks before opening the fader."}`
+          ? `Largest sampled gap was ${mix.bpmGap.toFixed(1)} BPM and ${mix.phaseGap.toFixed(2)} beats.${aligned ? "" : mix.bpmGap > bpmLimit ? " Adjust Deck B’s tempo until the kicks stop drifting." : " Line up the kicks before opening the fader."}`
           : beatmatch.feedback[1]
       }`,
       `Phrase timing · ${phrase.passed ? "Passed" : "Keep practicing"}. ${phrase.feedback[0]} The fade took ${(mix.lastBeat - mix.startBeat).toFixed(1)} beats. Aim to start within one beat and fade for at least four.`,

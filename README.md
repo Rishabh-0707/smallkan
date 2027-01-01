@@ -33,6 +33,8 @@ Open **Score history** to review your last 20 final mixes and see which skills p
 
 After reviewing a drill, choose **Retake final mix** to put it into practice. The final review shows your previous score and which skill outcomes changed.
 
+The **Mix review timeline** shows sampled beat drift during the fade, the target downbeat, fader entry, and the detected bass swap. It uses Deck A’s beatgrid and saves with the latest final review.
+
 In the live demo and current source build, open **AI Copilot** in Mix Studio. Choose **Hold the groove**, **Build momentum**, or **Give the room space**. Copilot suggests tracks from your library and lets you load one onto an idle deck or add it to the queue.
 
 Open **Review blend** to compare the two loaded tracks, audition a phrase-aware transition, and schedule it at the reviewed cue. Copilot uses decoded audio and beatgrids to suggest entry timing, flag potential bass and vocal overlap, and offer cleaner cues or a temporary bass cut. Vocal warnings are estimates that can also flag centered instruments. Enable **Key lock** on the decks whose pitch you want to preserve.

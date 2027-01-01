@@ -1,3 +1,5 @@
+export const coachRecordingSeconds = 60;
+
 // Capture the existing post-master feed without changing the live mix.
 export function captureCoachAudio(context: AudioContext, stream: MediaStream) {
   if (typeof MediaRecorder === "undefined") return null;
@@ -28,7 +30,7 @@ export function captureCoachAudio(context: AudioContext, stream: MediaStream) {
   });
   const start = context.currentTime;
   recorder.start(500);
-  const limit = setTimeout(stop, 60_000);
+  const limit = setTimeout(stop, coachRecordingSeconds * 1000);
 
   function stop() {
     clearTimeout(limit);

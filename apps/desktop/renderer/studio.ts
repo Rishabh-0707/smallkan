@@ -59,7 +59,8 @@ import {
 import { transition } from "../../../packages/intelligence/rules";
 import { compareBlend } from "../../../packages/intelligence/blend-plan";
 import { measureMix, readMixPractice, type CoachMode, type MixAttempt } from "../../../packages/intelligence/mix-coach";
-import { CoachCapture, coachExcerpt, peakCoachDrift, type CoachExcerpt } from "../../../packages/intelligence/coach-timeline";
+import { CoachCapture, coachExcerpt, interpolateReplay, peakCoachDrift, type CoachExcerpt, type CoachReplayAnchor } from "../../../packages/intelligence/coach-timeline";
+import { coachRecordingSeconds } from "../../../packages/audio-engine/coach-recording";
 import {
   choosePhraseTarget, observeEq, readDrillProgress, recordDrill, reviewBeatmatch, reviewEq, reviewFinal, reviewPhrase, startDrill,
   type CoachDrill, type DrillProgress, type DrillReport, type DrillRun, type EarRun, type EqRun,
@@ -176,8 +177,8 @@ interface State {
   coachResult: MixAttempt | null;
   coachDrill: DrillRun | null;
   coachReport: DrillReport | null;
-  coachReplay: "preparing" | "unavailable" | Record<CoachExcerpt, boolean> | null;
-  coachReplayPlaying: boolean;
+  coachReplay: "preparing" | "unavailable" | (Record<CoachExcerpt, boolean> & { endBeat: number }) | null;
+  coachReplayPlaying: "once" | "loop" | null;
   coachProgress: DrillProgress;
   coachRuns: number;
   transitioning: boolean;
@@ -215,7 +216,7 @@ export const useStudio = create<State>(() => ({
   coachDrill: null,
   coachReport: null,
   coachReplay: null,
-  coachReplayPlaying: false,
+  coachReplayPlaying: null,
   coachProgress: readDrillProgress(readSaved("coachPath", null)),
   coachRuns: (() => {
     const count = readSaved<unknown>("coachRuns", 0);
@@ -739,18 +740,22 @@ let coachCapture: {
   peakGap: number;
   peakTime: number;
   handoffTime: number | null;
+  anchors: CoachReplayAnchor[];
 } | null = null;
 let coachSampling: ReturnType<typeof setInterval> | undefined;
 let reviewAudio: {
   buffer: AudioBuffer;
   ranges: Record<CoachExcerpt, ReturnType<typeof coachExcerpt>>;
+  anchors: CoachReplayAnchor[];
 } | null = null;
 let stopExcerpt: (() => void) | null = null;
+let replayRequest = 0;
 
 export function stopCoachReplay() {
+  replayRequest++;
   stopExcerpt?.();
   stopExcerpt = null;
-  if (state().coachReplayPlaying) patch({ coachReplayPlaying: false });
+  if (state().coachReplayPlaying) patch({ coachReplayPlaying: null });
 }
 
 export function coachReplayBlocked() {
@@ -758,22 +763,28 @@ export function coachReplayBlocked() {
     audio.sequence || audio.metronome;
 }
 
-export async function playCoachReplay(kind: CoachExcerpt) {
+export async function playCoachReplay(selection: CoachExcerpt | number, loop = false) {
   const review = reviewAudio;
-  const range = review?.ranges[kind];
-  if (!review || !range || coachReplayBlocked()) return;
+  if (!review || coachReplayBlocked()) return;
+  const moment = typeof selection === "number"
+    ? interpolateReplay(review.anchors, "beat", selection) : null;
+  const range = typeof selection === "number"
+    ? moment === null ? null : coachExcerpt(review.buffer.duration, moment)
+    : review.ranges[selection];
+  if (!range) return;
   stopCoachReplay();
+  const request = replayRequest;
   try {
     if (audio.ctx.state !== "running") await audio.resumeAudio();
-    if (reviewAudio !== review || coachReplayBlocked()) return;
-    const stop = audio.playCoachExcerpt(review.buffer, range.start, range.duration, () => {
+    if (request !== replayRequest || reviewAudio !== review || coachReplayBlocked()) return;
+    const stop = audio.playCoachExcerpt(review.buffer, range.start, range.duration, loop, () => {
       if (stopExcerpt === stop) {
         stopExcerpt = null;
-        patch({ coachReplayPlaying: false });
+        patch({ coachReplayPlaying: null });
       }
     });
     stopExcerpt = stop;
-    patch({ coachReplayPlaying: true });
+    patch({ coachReplayPlaying: loop ? "loop" : "once" });
   } catch (error) {
     notify(message(error));
   }
@@ -786,11 +797,21 @@ function stopCoachCapture() {
   coachCapture = null;
 }
 
-function sampleCoachCapture(capture: NonNullable<typeof coachCapture>, match: NonNullable<ReturnType<typeof coachMatch>>) {
+function sampleCoachCapture(capture: NonNullable<typeof coachCapture>, match: NonNullable<ReturnType<typeof coachMatch>>, finishing = false) {
   capture.trace.sample(match);
+  const now = audio.ctx.currentTime;
+  if (capture.recording) {
+    const seconds = now - capture.recording.start;
+    const beat = Math.max(0, match.beat - capture.trace.start);
+    const last = capture.anchors.at(-1);
+    if (last && last.seconds <= coachRecordingSeconds &&
+        seconds > last.seconds && beat >= last.beat &&
+        (finishing || seconds - last.seconds >= 0.09))
+      capture.anchors.push({ beat, seconds });
+  }
   if (match.phaseGap > capture.peakGap) {
     capture.peakGap = match.phaseGap;
-    capture.peakTime = audio.ctx.currentTime;
+    capture.peakTime = now;
   }
 }
 
@@ -801,7 +822,7 @@ function startCoachCapture(beat: number) {
   } catch {
     // Scoring and the timeline remain available without a supported recorder.
   }
-  const capture = { trace: new CoachCapture(beat), recording, peakGap: -1, peakTime: audio.ctx.currentTime, handoffTime: null };
+  const capture = { trace: new CoachCapture(beat), recording, peakGap: -1, peakTime: audio.ctx.currentTime, handoffTime: null, anchors: [{ beat: 0, seconds: 0 }] };
   coachCapture = capture;
   coachSampling = setInterval(() => {
     const match = coachMatch();
@@ -824,12 +845,13 @@ async function finishCoachReplay(capture: NonNullable<typeof coachCapture>, repo
   const drift = buffer && coachExcerpt(buffer.duration, capture.peakTime - recording.start);
   const bass = buffer && report.skills?.eq === false
     ? coachExcerpt(buffer.duration, bassTime - recording.start) : null;
-  if (!buffer || (!drift && !bass)) {
+  const endBeat = buffer && interpolateReplay(capture.anchors, "seconds", Math.min(buffer.duration, coachRecordingSeconds, capture.anchors.at(-1)!.seconds));
+  if (!buffer || (!drift && !bass && !endBeat)) {
     patch({ coachReplay: "unavailable" });
     return;
   }
-  reviewAudio = { buffer, ranges: { drift, bass } };
-  patch({ coachReplay: { drift: !!drift, bass: !!bass } });
+  reviewAudio = { buffer, ranges: { drift, bass }, anchors: capture.anchors };
+  patch({ coachReplay: { drift: !!drift, bass: !!bass, endBeat: endBeat || 0 } });
 }
 
 function markEarWork(action: "manualTempo" | "manualCue" | "assisted") {
@@ -915,7 +937,7 @@ function coachFader(previousCross: number) {
     const mix = result ?? attempt;
     if (mix) {
       const capture = coachCapture ?? startCoachCapture(mix.startBeat);
-      sampleCoachCapture(capture, match);
+      sampleCoachCapture(capture, match, !!result);
       if (audio.cross >= 0.5 && capture.handoffTime === null)
         capture.handoffTime = audio.ctx.currentTime;
       if (evidence.bassSwap && !drill.handoff.evidence.bassSwap)

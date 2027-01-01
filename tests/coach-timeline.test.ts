@@ -3,9 +3,24 @@ import {
   CoachCapture,
   coachExcerpt,
   coachSampleLimit,
+  interpolateReplay,
   peakCoachDrift,
   readCoachTimeline,
 } from "../packages/intelligence/coach-timeline";
+
+it("maps review beats to the recorded clock across tempo changes", () => {
+  const anchors = [
+    { beat: 0, seconds: 0 },
+    { beat: 4, seconds: 2 },
+    { beat: 8, seconds: 3 },
+  ];
+  expect(interpolateReplay(anchors, "beat", 2)).toBe(1);
+  expect(interpolateReplay(anchors, "beat", 6)).toBe(2.5);
+  expect(interpolateReplay(anchors, "seconds", 2.5)).toBe(6);
+  expect(interpolateReplay(anchors, "beat", 8)).toBe(3);
+  expect(interpolateReplay(anchors, "beat", 9)).toBeNull();
+  expect(interpolateReplay(anchors, "beat", -1)).toBeNull();
+});
 
 it("clips replay excerpts to recorded audio and skips moments outside the capture", () => {
   expect(coachExcerpt(15, 5)).toEqual({ start: 3, duration: 4 });

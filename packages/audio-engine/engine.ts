@@ -2100,7 +2100,7 @@ export class WebAudioEngine implements AudioEngine {
     this.coachRecording = capture;
     return capture;
   }
-  playCoachExcerpt(buffer: AudioBuffer, start: number, duration: number, ended: () => void) {
+  playCoachExcerpt(buffer: AudioBuffer, start: number, duration: number, loop: boolean, ended: () => void) {
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     // The capture already includes the master gain. Bypass the capture tap on replay.
@@ -2109,7 +2109,12 @@ export class WebAudioEngine implements AudioEngine {
       source.disconnect();
       ended();
     };
-    source.start(0, start, duration);
+    if (loop) {
+      source.loop = true;
+      source.loopStart = start;
+      source.loopEnd = Math.min(start + duration, buffer.duration);
+      source.start(0, start);
+    } else source.start(0, start, duration);
     return () => source.stop();
   }
   async dispose() {

@@ -191,11 +191,47 @@ export async function verifyCoachFinal(browser, url) {
         .getByRole("button", { name: `Play Deck ${deck}`, exact: true })
         .waitFor();
     }
+    const pausedPositions = await Promise.all(
+      ["A", "B"].map((deck) =>
+        page.getByLabel(`Seek Deck ${deck}`, { exact: true }).inputValue(),
+      ),
+    );
     await replayBass.click();
     await button("Stop replay").click();
     await button("Replay beat alignment").click();
     await button("Stop replay").waitFor();
     await button("Stop replay").waitFor({ state: "hidden" });
+    const cursor = page.getByRole("slider", {
+      name: "Timeline replay position",
+    });
+    const plot = timeline.locator(".coach-timeline-plot");
+    await plot.scrollIntoViewIfNeeded();
+    const chart = await plot.boundingBox();
+    const box = await timeline.locator(".coach-replay-coverage").boundingBox();
+    assert.ok(chart && box && box.width > 0);
+    await plot.click({
+      position: { x: box.x - chart.x + box.width * 0.65, y: box.height / 2 },
+    });
+    await button("Stop replay").waitFor();
+    assert.ok(Number(await cursor.inputValue()) > 0);
+    await cursor.press("ArrowLeft");
+    await button("Loop selection").click();
+    await timeline
+      .getByText("Looping review excerpt", { exact: true })
+      .waitFor();
+    // An excerpt is at most four seconds. Playback should still be active after that.
+    await page.waitForTimeout(4300);
+    assert.equal(await button("Stop replay").isVisible(), true);
+    await button("Stop replay").click();
+    await button("Stop replay").waitFor({ state: "hidden" });
+    assert.deepEqual(
+      await Promise.all(
+        ["A", "B"].map((deck) =>
+          page.getByLabel(`Seek Deck ${deck}`, { exact: true }).inputValue(),
+        ),
+      ),
+      pausedPositions,
+    );
     for (const deck of ["A", "B"])
       assert.ok(
         await page
@@ -278,7 +314,7 @@ export async function verifyCoachFinal(browser, url) {
     await replayDrift.click();
     await button("Stop replay").click();
     console.log(
-      "PASS · DJ Coach replayed measured drift and a missed bass handoff, preserved paused decks, and restored the saved review.",
+      "PASS · DJ Coach replayed a clicked point, looped the selection, and preserved paused decks and review history.",
     );
   } finally {
     await page.close();

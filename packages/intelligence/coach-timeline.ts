@@ -104,6 +104,31 @@ export function peakCoachDrift(points: readonly DriftPoint[]) {
 
 export type CoachExcerpt = "drift" | "bass";
 
+export interface CoachReplayAnchor {
+  beat: number;
+  seconds: number;
+}
+
+export function interpolateReplay(
+  anchors: readonly CoachReplayAnchor[],
+  axis: keyof CoachReplayAnchor,
+  value: number,
+) {
+  const other = axis === "beat" ? "seconds" : "beat";
+  const first = anchors[0];
+  if (!first || value < first[axis]) return null;
+  const index = anchors.findIndex((anchor) => anchor[axis] >= value);
+  if (index < 0) return null;
+  const right = anchors[index];
+  if (index === 0 || right[axis] === value) return right[other];
+  const left = anchors[index - 1];
+  return (
+    left[other] +
+    (right[other] - left[other]) *
+      ((value - left[axis]) / (right[axis] - left[axis]))
+  );
+}
+
 export function coachExcerpt(duration: number, moment: number) {
   // Allow the small duration difference introduced by encoder padding.
   if (!Number.isFinite(moment) || moment < 0 || moment > duration + 0.15)
